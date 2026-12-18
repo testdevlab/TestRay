@@ -1,3 +1,7 @@
+require "json"
+require "net/http"
+require "open3"
+
 # Class describing Appium driver initialisation-related methods,
 # including capability assembly and driver creation.
 class AppiumDriver
@@ -23,11 +27,6 @@ class AppiumDriver
       "newCommandTimeout" => 2000 * 60,
     })
     if @app.downcase == "browser"
-      if @url.nil?
-        chromeDriverEx = Android.get_chrome_driver(@udid)
-        chromeDriverExPath = File.join(Dir.getwd(), chromeDriverEx)
-        caps.merge!({ "chromedriverExecutable" => chromeDriverExPath, })
-      end
       caps.merge!({ "browserName" => "chrome" })
     elsif @app_details.key?("Package")
       caps.merge!({
@@ -58,8 +57,15 @@ class AppiumDriver
   end
 
     # assemble basic capabilities for Mac
-  def build_mac_caps
+  def build_mac_caps(user_caps = {})
     app = @app_details.key?("MacAppName") ? @app_details["MacAppName"] : @app
+    user_cap = ->(name) { user_caps[name] || user_caps["appium:#{name}"] }
+    # a role that picks its own driver keeps the old capabilities
+    if user_cap.("automationName").to_s.empty? && appium_major_version.to_i >= 2
+      caps = { "platformName" => "Mac", "automationName" => "Mac2" }
+      caps["bundleId"] = mac_bundle_id(app) unless user_cap.("bundleId") || user_cap.("appPath")
+      return caps
+    end
     return {
       "platformName" => "Mac",
       "app" => app,
@@ -67,11 +73,39 @@ class AppiumDriver
     }
   end
 
+  # The mac2 driver needs a bundle ID; MacAppName can also be an app path or name.
+  # A value the lookup can't resolve is used as the bundle ID
+  def mac_bundle_id(app)
+    if @url.include?("localhost") && OS.mac?
+      command = if File.directory?(app)
+        ["plutil", "-extract", "CFBundleIdentifier", "raw", File.join(app, "Contents", "Info.plist")]
+      else
+        ["osascript", "-e", "id of app \"#{app.gsub('"', '\\"')}\""]
+      end
+      out, status = Open3.capture2e(*command)
+      return out.strip if status.success? && !out.strip.empty?
+    end
+    log_warn("Using MacAppName '#{app}' as the bundle ID") unless app.match?(/\A[\w-]+(\.[\w-]+)+\z/)
+    app
+  end
+
+  # Major version of the Appium server, or nil if its /status can't be read
+  def appium_major_version
+    uri = URI("#{@url.chomp("/")}/status")
+    response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https",
+                               open_timeout: 5, read_timeout: 10) { |http| http.get(uri.request_uri) }
+    version = JSON.parse(response.body).dig("value", "build", "version")
+    version && version.split(".").first.to_i
+  rescue StandardError
+    nil
+  end
+
   # assemble basic capabilities for Windows
   def build_windows_caps
     caps = {
       "platformName" => "Windows",
-      "automationName" => "Windows",
+      # Appium 4 replaced the windows driver with wincore
+      "automationName" => appium_major_version.to_i >= 4 ? "Wincore" : "Windows",
       "newCommandTimeout" => 2000 * 60,
     }
     if @app_details.key?("WinPath")
@@ -195,7 +229,7 @@ class SeleniumDriver
   # build the Chrome driver, given a set of options
   def build_chrome_driver(chrome_ops)
     # local selenium instance
-    ops = Selenium::WebDriver::Chrome::Options.new(**chrome_ops)
+    ops = build_options(Selenium::WebDriver::Chrome::Options, chrome_ops)
     if @url.nil?
       driver = Selenium::WebDriver.for(
         :chrome, options: ops
@@ -213,9 +247,7 @@ class SeleniumDriver
 
   # build the Firefox driver, given a set of options
   def build_firefox_driver(firefox_ops)
-    firefoxOptions = Selenium::WebDriver::Firefox::Options.new(
-      **firefox_ops
-    )
+    firefoxOptions = build_options(Selenium::WebDriver::Firefox::Options, firefox_ops)
     if @url.nil?
       driver = Selenium::WebDriver.for(
         :firefox, options: firefoxOptions
@@ -233,9 +265,7 @@ class SeleniumDriver
   def build_safari_driver(safari_ops)
     # TODO: Check how to add safari options, this code does not work
     # But it does not break the creation of safari webdriver
-    safariOptions = Selenium::WebDriver::Safari::Options.new(
-      **safari_ops
-    )
+    safariOptions = build_options(Selenium::WebDriver::Safari::Options, safari_ops)
     if @url.nil?
       driver = Selenium::WebDriver.for(
         :safari, options: safariOptions
@@ -251,7 +281,7 @@ class SeleniumDriver
   end
 
   def build_ie_driver(ie_ops)
-    iEOptions = Selenium::WebDriver::IE::Options.new(**ie_ops)
+    iEOptions = build_options(Selenium::WebDriver::IE::Options, ie_ops)
     if @url.nil?
       driver = Selenium::WebDriver.for(
         :ie, options: iEOptions
@@ -267,9 +297,7 @@ class SeleniumDriver
   end
 
   def build_edge_driver(edge_ops)
-    edgeOptions = Selenium::WebDriver::Edge::Options.new(
-      **edge_ops
-    )
+    edgeOptions = build_options(Selenium::WebDriver::Edge::Options, edge_ops)
     if @url.nil?
       driver = Selenium::WebDriver.for(
         :edge, options: edgeOptions
@@ -278,6 +306,52 @@ class SeleniumDriver
       driver = build_remote_driver(edgeOptions)
     end
     return driver
+  end
+
+  # Option names that Selenium 4.4 put into the browser's own section
+  # (e.g. goog:chromeOptions) but Selenium >= 4.11 rejects as unknown.
+  module ExtraBrowserOptions
+    attr_accessor :extra_browser_options
+
+    private
+
+    def process_browser_options(browser_options)
+      section = defined?(self.class::KEY) ? browser_options[self.class::KEY] : browser_options
+      section.merge!(extra_browser_options)
+      super
+    end
+  end
+
+  # Maps YAML option names ("args", "mobileEmulation") to Selenium's symbols,
+  # so the browser gets the same capabilities on every Selenium 4 version
+  def build_options(options_class, yaml_ops)
+    known, extra = {}, {}
+    Marshal.load(Marshal.dump(yaml_ops)).each do |key, value|
+      name = selenium_option_name(options_class, key, value)
+      if name
+        known[name] = value
+      elsif key.is_a?(String) && !key.include?(":")
+        extra[key] = value
+      else
+        known[key] = value
+      end
+    end
+    options = options_class.new(**known)
+    unless extra.empty?
+      options.singleton_class.prepend(ExtraBrowserOptions)
+      options.extra_browser_options = extra
+    end
+    return options
+  end
+
+  # nil values keep their key: Selenium drops a nil symbol option, while 4.4 sent the string key
+  def selenium_option_name(options_class, key, value)
+    return nil unless key.is_a?(String) && !value.nil?
+    # base64 strings, which is what the "extensions" key always carried
+    if key == "extensions" && value.is_a?(Array) && options_class.method_defined?(:add_encoded_extension)
+      return :encoded_extensions
+    end
+    return options_class::CAPABILITIES.key(key)
   end
 
   def build_remote_driver(options)

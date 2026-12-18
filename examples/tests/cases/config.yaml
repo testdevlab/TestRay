@@ -9,8 +9,6 @@ Apps:
   RootWindows:
     WinPath: Root # Controls everything on screen
 
-chromeDriverPath: chromedriver
-
 Timeout: 15
 
 Devices:

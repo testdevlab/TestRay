@@ -57,7 +57,8 @@ def _load_log_env_vars()
   log_level = ENV.key?("LOG_LEVEL") ? ENV["LOG_LEVEL"].upcase : "INFO"
   log_file = ENV.key?("LOG_FILE") ? ENV["LOG_FILE"] : ""
   if !log_level_array.include?(log_level)
-    log_abort "Unknown log level '#{log_level}'! Expected one of #{log_level_array}"
+    # not log_abort: logging calls this method again
+    abort("Unknown log level '#{log_level}'! Expected one of #{log_level_array}")
   end
   return log_level, log_file
 end
@@ -109,8 +110,8 @@ def _put_and_write_file(log_file, level, time, message, color, no_date=false, _p
 end
 
 def _write_to_log_file(log_file, message)
-  logfile_folder = File.join(Dir.pwd, "Reports", "logs")
+  logfile_path = File.join(Dir.pwd, "Reports", "logs", log_file)
+  logfile_folder = File.dirname(logfile_path)
   FileUtils.mkdir_p(logfile_folder) unless Dir.exist? logfile_folder
-  logfile_path = File.join(logfile_folder, log_file)
   File.open(logfile_path, "a+") { |f| f.write(message) }
 end

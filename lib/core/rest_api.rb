@@ -51,6 +51,7 @@ end
   
 def delete(url, headers: {}, cookies: {})
   # RestClient.log = 'stdout'
+  headers = {} unless headers
   headers["User-Agent"] = AUTOMATION_USER_AGENT unless headers["User-Agent"]
   RestClient::Request.execute(
     method: :delete,
@@ -80,6 +81,24 @@ def assert_calls(r, asserts)
   end
 end
 
+def request_payload(body)
+  body.is_a?(Hash) ? convert_structure(body).to_json : convert_value(body).to_json
+end
+
+def set_grep_var(var, value)
+  value = value.to_json unless value.nil? || value.is_a?(String)
+  log_info("Setting variable '#{var}' to '#{value}'")
+  ENV[var] = value
+end
+
+# r[...] on the raw body gives the matched text itself, or nil when absent
+def grep_response_vars(r, greps)
+  return if greps.nil?
+  greps.each do |grep|
+    set_grep_var(grep["var"], r[grep["match"]])
+  end
+end
+
 def post_method(action, body)
   url, greps = action["Url"], action["Greps"]
   headers, cookies = action["Headers"], action["Cookies"]
@@ -98,11 +117,7 @@ def post_method(action, body)
   if body["Multipart"] || body["multipart"]
     payload = get_multipart_files(body)
   else
-    if body.is_a? Hash
-      payload = eval(convert_value(body)).to_json
-    else
-      payload = convert_value(body).to_json
-    end
+    payload = request_payload(body)
   end
 
   log_info("url: #{url},\npayload: #{payload}")
@@ -119,13 +134,7 @@ def post_method(action, body)
     log_info(r)
   end
   begin
-    unless greps.nil?
-      greps.each do |grep|
-        matching = r[grep["match"]]
-        log_info(matching)
-        ENV[grep["var"]] = matching
-      end
-    end
+    grep_response_vars(r, greps)
   rescue => e
   end
 end
@@ -180,10 +189,9 @@ def get_method(action)
     log_info("response:\n#{r_json.to_s}")
   end
   unless greps.nil?
+    raise "Greps can't be used together with File_Response" if r_json.nil?
     greps.each do |grep|
-      matching = r_json[grep["match"]]
-      log_info("Setting variable '#{grep["var"]}' to '#{matching}'")
-      ENV[grep["var"]] = matching
+      set_grep_var(grep["var"], r_json[grep["match"]])
     end
   end
 end
@@ -202,13 +210,8 @@ def put_method(action, body)
   url = convert_value(url)
   headers = {} if headers.nil?
   cookies = {} if cookies.nil?
-  payload = nil
-  if body.is_a? Hash
-    payload = eval(convert_value(body)).to_json
-  else
-    payload = convert_value(body).to_json
-  end
-  
+  payload = request_payload(body)
+
   log_info("url: #{url},\npayload: #{payload}")
   r = put(url, cookies: cookies, headers: headers, payload: payload)
   # CHECK FOR ASSERTS
@@ -223,13 +226,7 @@ def put_method(action, body)
     log_info(r)
   end
   begin
-    unless greps.nil?
-      greps.each do |grep|
-        matching = r[grep["match"]]
-        log_info(matching)
-        ENV[grep["var"]] = matching
-      end
-    end
+    grep_response_vars(r, greps)
   rescue => e
   end
 end
@@ -240,17 +237,16 @@ def delete_method(action)
   headers = {} if headers.nil?
   cookies = {} if cookies.nil?
   url = convert_value(url)
-  r = get("#{url}", cookies: cookies, headers: headers)
+  r = delete("#{url}", cookies: cookies, headers: headers)
   # CHECK FOR ASSERTS
   assert_calls(r, action["Asserts"])
   # CHECK IF RESPONSE HAS A FILE AND WRITE IT
   r_json = JSON.parse(r)
   log_info("response:\n#{r_json.to_s}")
   unless greps.nil?
+    raise "Greps can't be used together with File_Response" if r_json.nil?
     greps.each do |grep|
-      matching = r_json[grep["match"]]
-      log_info("Setting variable '#{grep["var"]}' to '#{matching}'")
-      ENV[grep["var"]] = matching
+      set_grep_var(grep["var"], r_json[grep["match"]])
     end
   end
 end
@@ -274,7 +270,7 @@ class Api
   end
 
   def self.put_call(action)
-    put_method(action)
+    put_method(action, action["Body"])
   end
 
   def self.delete_call(action)

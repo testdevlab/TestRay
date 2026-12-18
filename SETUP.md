@@ -28,21 +28,19 @@ First you need to install some common prerequisites, regardless of the platform 
     * iTerm2: `brew install --cask iterm2`
         * You can now use iTerm2 as a substitute for the terminal.
     * Visual Studio Code: https://code.visualstudio.com/
-* Java 11
-    * \[links to install will be added later\]
-        * Only for M1 macs: You may be prompted to install Rosetta, install that first
+* Java (JDK 11 or newer; recent Android SDK tools need JDK 17), e.g. Eclipse Temurin: https://adoptium.net/
     * After installation you need to add the path for the JAVA_HOME environmental variable:
         * ⌘ `nano ~/.zshrc` -> scroll to the bottom and paste the following 3 lines:
-            * `export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-11.0.10.jdk/Contents/Home`
+            * `export JAVA_HOME=$(/usr/libexec/java_home)`
             * `export PATH=$PATH:$JAVA_HOME`
             * `export PATH=$PATH:$JAVA_HOME/bin`
             * Save and exit nano with `Ctrl+X` -> Y
         * ⊞ Start menu -> type '`path`' -> Edit the system environment variables -> Environment Variables… -> section System variables -> New
             * Variable name: `JAVA_HOME`
-            * Variable value: `C:\Program Files\Java\jdk-11.0.10`
+            * Variable value: your JDK folder, e.g. `C:\Program Files\Eclipse Adoptium\jdk-<version>-hotspot`
             * Save with OK -> OK -> OK
     * Check that Java is installed by opening a new terminal/PowerShell window and running `java -version`
-* Node.js: https://nodejs.org/en/ (LTS version is sufficient)
+* Node.js: https://nodejs.org/en/ (current LTS; Appium 4 needs Node 22.22.2+ or 24.15+)
     * Download and follow the installation instructions
     * Check that Node.js (specifically, `npm`) is installed by opening a new terminal/Powershell window and running `npm -v`
 * Appium: `npm install -g appium`
@@ -56,16 +54,23 @@ First you need to install some common prerequisites, regardless of the platform 
     * Check that Appium is installed by opening a new terminal/Powershell window and running `appium -v`
         * ⊞ PowerShell may complain that running scripts is disabled - fix it like so:
             * `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` -> Y
-* Ruby 2.7.3 (we have had issues with Ruby 3.0)
-    * ⊞ https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-2.7.2-1/rubyinstaller-devkit-2.7.2-1-x64.exe
-    * ⌘ Install `gnupg` -> `rvm` -> Ruby:
-        * `brew install gnupg`
-        * `gpg --keyserver hkp://keyserver.ubuntu.com --recv-keys 409B6B1796C275462A1703113804BB82D39DC0E3 7D2BAF1CF37B13E2069D6956105BD0E739499BDB`
-        * `\curl -sSL https://get.rvm.io | bash -s stable`
-        * Check that `rvm` is installed by opening a new terminal window and running `rvm -v`
-        * `rvm install 2.7.3; rvm default --use 2.7.3`
+    * Appium 2 and newer ship without drivers. Install the ones for the platforms you test:
+        * Android: `appium driver install uiautomator2`
+        * iOS: `appium driver install xcuitest`
+        * Windows: `appium driver install wincore` (Appium 4), `appium driver install windows` (Appium 2/3), see [Running Windows Tests](#running-windows-tests)
+        * Mac: `appium driver install mac2`, see [Running Mac Tests](#running-mac-tests)
+    * To update Appium later: `npm install -g appium@latest`, then reinstall your drivers (`appium driver uninstall <driver>`, `appium driver install <driver>`). Updating drivers one by one can fail when a new Appium major version comes out.
+    * TestRay starts its own local Appium server for each Appium role (`appium --base-path=/wd/hub -p <port>`, logs in `appium_logs/`). If you run your own server instead and set `appiumUrl`, give its full URL: Appium 2+ serves at `/` unless started with `--base-path`.
+* Ruby: TestRay supports Ruby 2.7 and newer. It is tested with Ruby 4.0.10; Ruby 2.7 to 3.2 are end-of-life. The dependency versions you get depend on your Ruby version, see [Dependency versions](./README.md#upgrade_deps).
+    * ⊞ RubyInstaller with Devkit: https://rubyinstaller.org/downloads/ - pick `Ruby+Devkit 4.0.10-1`
+    * ⌘ Install Ruby with rbenv, which keeps the Ruby version fixed until you change it (macOS's own Ruby is too old):
+        * `brew install rbenv ruby-build`
+        * `nano ~/.zshrc` -> scroll to the bottom and paste `eval "$(rbenv init - zsh)"` -> Save and exit nano with `Ctrl+X` -> Y
+        * Open a new terminal window and run `rbenv install 4.0.10`, then `rbenv global 4.0.10`
+        * To use another Ruby in one test project only, run `rbenv local <version>` in its folder
+        * To move to a newer Ruby later: `brew upgrade ruby-build`, `rbenv install <version>`, `rbenv global <version>`, then run `bundle install` again in your test project
     * Check that Ruby is installed by opening a new terminal/Powershell window and running `ruby -v`
-    * ⊞ Additional configuration:
+    * ⊞ Only if `eventmachine` fails to install or load (older Ruby and dependency versions; Ruby 3.1+ no longer pulls it in):
         * `gem uninstall eventmachine`
         * `gem install eventmachine --platform ruby`
 
@@ -124,8 +129,9 @@ Now you can install optional prerequisites, depending on your tested target plat
 * Chrome - https://www.google.com/chrome/
     * Other Chromium-based browsers are probably fine too, but have not been tested
 * chromedriver
+    * With selenium-webdriver 4.11 or newer (Ruby 3.0+, see [Dependency versions](./README.md#upgrade_deps)) this step is optional: if no driver is on the PATH, Selenium Manager downloads a matching one (needs network access).
     * ⌘ `brew install --cask chromedriver`
-    * ⊞ https://chromedriver.chromium.org/downloads - select depending on your Chrome version
+    * ⊞ https://googlechromelabs.github.io/chrome-for-testing/ - select the version matching your Chrome
         * Find or make a folder where you want to keep the chromedriver file
         * Open the downloaded zip file and move `chromedriver.exe` to the new folder
         * Start menu -> type 'path' -> `Edit the system environment variables` -> `Environment Variables…` -> section `User variables` -> select `Path` -> `Edit` -> `New`
@@ -137,7 +143,7 @@ Now you can install optional prerequisites, depending on your tested target plat
             * Rerun the previous command - a new warning should pop up. Press `Open` and the command should execute
 
 * Edge driver (for the non-Chromium version)
-    * ⊞ Open Powershell and write this command (Admin priviledges may be needed):
+    * ⊞ Open Powershell and write this command (Admin privileges may be needed):
         * `DISM.exe /Online /Add-Capability /CapabilityName:Microsoft.WebDriver~~~~0.0.1.0`
         * After installation there is no need to add the driver to the path
 
@@ -146,7 +152,7 @@ Now you can install optional prerequisites, depending on your tested target plat
 * Android Studio - https://developer.android.com/studio
     * ⌘ After installing and opening the app, it will open a Setup Wizard
         * Select `Custom` install type
-        * In `JDK Location`, click the dropdown and select `JAVA_HOME` (version 11 which you installed previously)
+        * In `JDK Location`, click the dropdown and select `JAVA_HOME` (the JDK you installed previously)
         * In `SDK Components`, ensure that `Android SDK` and the `API` are checked. `Intel HAXM` and `Android Virtual Device` can be unchecked
         * Proceed with the installation
         * After everything is done, close Android Studio and add the necessary paths:
@@ -176,23 +182,33 @@ Now you can install optional prerequisites, depending on your tested target plat
         * Unplug the phone from the computer
         * `adb devices` - the previous UDID should now be replaced with the IP of the phone
 
+* Chrome on Android (`App: browser`): TestRay doesn't set a chromedriver, so the Appium server's settings apply. For a Chrome version newer than Appium's bundled driver, set `chromedriverExecutable` (full path to a driver from https://googlechromelabs.github.io/chrome-for-testing/) in the role's `capabilities`, or start Appium with `--allow-insecure=uiautomator2:chromedriver_autodownload` (older Appium 2 releases: `--allow-insecure=chromedriver_autodownload`).
+
 #### Running iOS Tests
 
 Note that iOS automation is only possible on macOS - TestRay will return an error if you try to run iOS commands on Windows.
 * Xcode - download from the Mac App Store (requires Apple ID; can log out after installation)
-    * Afterwards open Xcode->Preferences->Locations, and under `Command Line Tools`, ensure that the Xcode instance is selected
+    * Afterwards open Xcode->Settings (Preferences in older Xcode)->Locations, and under `Command Line Tools`, ensure that the Xcode instance is selected
     * Check that the command-line tools are working by running `xcrun xctrace version`
 
 For setting up a real iOS device, see [this document](./SETUP_IOS.md)
 
 #### Running Mac Tests
 
-Starting Appium v.1.20, no further installations are needed! (before v.1.20, a separate program AppiumForMac was required) However, one additional configuration is still required:
+* Appium 2 and newer: `appium driver install mac2`. TestRay starts the app given in `MacAppName`: the app's bundle ID (e.g. `com.apple.calculator`), or an app name or path, which TestRay looks up on a local Mac. If TestRay can't read the server's `/status`, or the role sets its own `automationName`, set `automationName: Mac2` and `bundleId` in the role's `capabilities`
+    * In Xcode -> Settings -> Locations, select the Xcode instance under `Command Line Tools`
+    * Give Xcode Helper access as described below (on recent macOS the list is under Privacy & Security -> `Accessibility` or `Device Control and Data Access`)
+    * If macOS asks for a password on each session: `automationmodetool enable-automationmode-without-authentication`
+    * Check the setup with `appium driver doctor mac2`
+
+With Appium 1.20+, no further installations are needed, but one additional configuration is required:
 * Open System Preferences -> Security & Privacy -> Privacy -> Accessibility, open the lock icon to allow changes
 * Open a terminal and run `open /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/`
 * Drag and drop the Xcode Helper application to the app list in the System Preferences window
 
 #### Running Windows Tests
 
-* In Windows Settings, open `Update & Security` -> `For developers` -> switch to `Developer Mode` -> `Yes`
+* Appium 4: `appium driver install wincore`. TestRay uses it automatically on Appium 4; if it can't read the server's `/status` (e.g. behind a grid or proxy), set `automationName: Wincore` in the role's `capabilities`. A role that sets `automationName: Windows` itself must change it to `Wincore`, as the Windows driver doesn't work on Appium 4. WinAppDriver and Developer Mode are not needed.
+* Appium 2/3: `appium driver install windows`. The driver needs WinAppDriver: https://github.com/microsoft/WinAppDriver/releases
+    * In Windows Settings, open `Update & Security` -> `For developers` -> switch to `Developer Mode` -> `Yes`
 * You may also need to first start PowerShell as an administrator before running your tests

@@ -36,7 +36,7 @@ SetExampleEnv1:
   Cases:
     - Case: TestEnvironment0
       SetupCommands:
-        - Sleep 5
+        - sleep 5
       Vars:
         ENV1: $AND_CLI_TEST$
 

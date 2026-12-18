@@ -41,7 +41,11 @@ class Ios
   # List and return the available target devices and connection types
   def self.list_devices()
     all_devices = self.detect_devices
-    usb_udids = `idevice_id -l`.split("\n")
+    begin
+      usb_udids = `idevice_id -l`.split("\n")
+    rescue Errno::ENOENT
+      log_abort "idevice_id is not installed or not added to PATH! Install libimobiledevice."
+    end
     network_devices = []
     usb_devices = []
     all_udids_conns = {}
@@ -72,7 +76,7 @@ class Ios
     bundle = $config["Apps"][app]["iOSBundle"]
     ver = `ideviceinstaller #{loc(udid_conn)} -l | grep #{bundle} | cut -d',' -f 2`
     version = ver.empty? ? "N/A" : ver.strip.tr('\"', '')
-    log_debug("#{app} installed version: #{version}") if printout
+    log_info("#{app} installed version: #{version}") if printout
     version = nil if version == "N/A"
     return version
   end
@@ -83,14 +87,14 @@ class Ios
     log_abort "#{app} is not installed!" if self.version(app, udid_conn).nil?
     bundleid = $config["Apps"][app]["iOSBundle"]
     `ideviceinstaller #{loc(udid_conn)} -U #{bundleid}`
-    log_debug("Successfully uninstalled #{app}!")
+    log_info("Successfully uninstalled #{app}!")
   end
 
   # Takes a screenshot
   def self.screenshot(app, udid_conn)
     time = Time.now.strftime("%Y%m%d-%H%M%S")
     `idevicescreenshot #{loc(udid_conn)} #{udid_conn[0]}_#{time}.png`
-    log_debug("Created screenshot '#{udid_conn[0]}_#{time}.png'")
+    log_info("Created screenshot '#{udid_conn[0]}_#{time}.png'")
   end
 end
 
