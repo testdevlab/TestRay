@@ -116,9 +116,14 @@ Skip this section if you do not need to do network analysis.
 
 ## Installing TestRay
 
-You can clone this project and run:
+Install TestRay globally, so the `testray` command works in any folder:
 
-        rake install
+* `git clone https://github.com/testdevlab/TestRay.git`
+* `cd TestRay`
+* `rake install`
+* Check that TestRay is installed by opening a new terminal/PowerShell window and running `testray version`
+
+To update later, run `git pull` and `rake install` again. After switching to another Ruby version, run `rake install` again too. See [Installation](./README.md#installation) for uninstalling and per-project installs.
 
 ## Prerequisites: Test Platforms
 

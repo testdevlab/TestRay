@@ -8,15 +8,14 @@ TestRay is a Ruby gem used to run YAML-based automation tests, using Selenium an
 2. [TestRay Examples](#examples)
 3. [Configuration and Steps](#conf_steps)
 4. [Usage](#usage)
-5. [Writing Steps](#writing_steps)
-6. [Creating Config File for Apps and Devices](#conf_file_app_dev)
-7. [Create Test Case](#test_case)
-8. [Vars](#vars)
-9. [Roles](#roles)
-10. [Action Types](#actions)
-11. [Sets](#sets)
-12. [Reports and Logs](#reports)
-13. [Upgrading to TestRay 1.3.0](#upgrade) (read [Before you update](#before_update) first)
+5. [Config File for Apps and Devices](#conf_file_app_dev)
+6. [Writing Test Cases](#test_case)
+7. [Vars](#vars)
+8. [Roles](#roles)
+9. [Action Types](#actions)
+10. [Sets](#sets)
+11. [Reports and Logs](#reports)
+12. [Upgrading to TestRay 1.3.0](#upgrade) (read [Before you update](#before_update) first)
     * [Dependency versions](#upgrade_deps)
     * [What can change after `bundle update`](#upgrade_changes)
     * [Fixes you may notice](#upgrade_fixes)
@@ -32,23 +31,28 @@ Most tests run as before, but these fixes can change what an existing test does:
 See [Upgrading to TestRay 1.3.0](#upgrade) for dependency versions and the other fixes.
 
 ## <a id="installation"></a>Installation
-TestRay has been tested to work on both Mac (Intel/M1) and Windows.
+TestRay has been tested to work on both Mac (Intel/M1) and Windows. It requires Ruby 2.7 or newer and is tested with Ruby 4.0.10. Install the prerequisites (Ruby, Appium, platform tools) first, see [SETUP.md](./SETUP.md).
 
-One way to install the framework is by creating a Gemfile with the following content and then running `bundle install`:
-
-<pre>
-gem "testray", :git => "https://github.com/testdevlab/TestRay.git"
-</pre>
-
-then you can use `bundle install --binstubs` to generate a bin folder with the testray exec and execute it like:
+TestRay is usually installed globally, so the `testray` command works in any folder:
 
 <pre>
-./bin/testray -h
+git clone https://github.com/testdevlab/TestRay.git
+cd TestRay
+rake install
+testray version
 </pre>
 
-Another way to install master is to download this project and use `rake install`
+`rake install` builds TestRay from the checked-out branch and installs it with its dependencies into your current Ruby. To install a release instead of `master`, check out its tag first, e.g. `git checkout v1.3.0`.
 
-TestRay requires Ruby 2.7 or newer and is tested with Ruby 4.0.10. [See here for full installation instructions.](./SETUP.md)
+- Update: `git pull` (or check out the new tag), then `rake install` again.
+- Uninstall: `gem uninstall testray`.
+- Gems belong to one Ruby version. After switching Ruby (e.g. `rbenv global <version>`), run `rake install` again.
+
+You can also install TestRay per project instead: add it to the project's Gemfile, run `bundle install`, and run it with `bundle exec testray ...`:
+
+<pre>
+gem "testray", git: "https://github.com/testdevlab/TestRay.git"
+</pre>
 
 ## <a id="examples"></a>TestRay Examples
 
@@ -111,35 +115,7 @@ Options of `execute`, `execute_set` and `execute_file`:
 
 `execute_set` and `execute_file` keep running the remaining cases when one fails, and exit with an error at the end if any case failed. Setup errors that abort (e.g. an unknown role or app) stop the whole run.
 
-## <a id="writing_steps"></a>Writing Steps
-
-Template for step file:
-
-    <CaseName>:
-        Actions:
-        - Type: <type>          
-          Role: <role>
-          Strategy: <locator_strategy>
-          Id: <element_id>
-          FailCase:
-            Value: <case>
-            ContinueOnFail: <boolean>
-        - Type: <type>
-          # ...
-
-**CaseName** is the name of the case, used to run or call it \
-**type** can be click|press|get_attribute|set_attribute|remove_attribute|wait_for|swipe_up|swipe_coord|send_keys|clear_field (and many more, see [Action Types](#actions))\
-**role** which role executes given step (roles are defined for each device in config) \
-**strategy** is appium locator strategy like accessibility_id|id|xpath ... \
-**id** is locator for the given strategy
-
-**FailCase** can be specified for a step. This will be executed if *RuntimeError* was encountered while executing step \
-*case* is the name of test case that will be executed \
-*boolean* value can be true|false which will determine if test execution will continue after failcase execution
-
-One step file includes all needed apps.
-
-## <a id="conf_file_app_dev"></a>Creating Config File for Apps and Devices
+## <a id="conf_file_app_dev"></a>Config File for Apps and Devices
 
 Adding Apps configuration:
 <pre>
@@ -247,9 +223,35 @@ A case's `Roles` entry can add `Capabilities`, merged over the config `capabilit
 
 `Environments` are loaded with `--env <name>`, a case's or set's `Environment` (a name or a list of names). Loading one sets its `Vars` and runs its `SetupCommands` (shell commands); environments listed under `Inherit` are loaded first. See `Environments` in [examples/tests/cases/config.yaml](./examples/tests/cases/config.yaml).
 
-## <a id="test_case"></a>Create Test Case
+## <a id="test_case"></a><a id="writing_steps"></a>Writing Test Cases
 
 All the test cases need to be in YAML files called `case_*.yaml` (case_example.yaml), and placed in the `cases` folder in your working directory.
+
+Template for a case:
+
+    <CaseName>:
+        Actions:
+        - Type: <type>          
+          Role: <role>
+          Strategy: <locator_strategy>
+          Id: <element_id>
+          FailCase:
+            Value: <case>
+            ContinueOnFail: <boolean>
+        - Type: <type>
+          # ...
+
+**CaseName** is the name of the case, used to run or call it \
+**type** can be click|press|get_attribute|set_attribute|remove_attribute|wait_for|swipe_up|swipe_coord|send_keys|clear_field (and many more, see [Action Types](#actions))\
+**role** which role executes given step (roles are defined for each device in config) \
+**strategy** is appium locator strategy like accessibility_id|id|xpath ... \
+**id** is locator for the given strategy
+
+**FailCase** can be specified for a step. This will be executed if *RuntimeError* was encountered while executing step \
+*case* is the name of test case that will be executed \
+*boolean* value can be true|false which will determine if test execution will continue after failcase execution
+
+An example with several cases:
 
 <pre>
 MyTestDesktopAndroidApp:
@@ -334,7 +336,7 @@ You can call `cases` within `cases` like:
 | `ParallelRoles` | `true`: actions for different roles run in parallel, up to the next control flow action (`case`, `if`, `loop`, `sync`, `timer`). |
 | `ParallelCases` | A number: `case` actions start in the background instead of one after another. `- Type: sync` (without `Value`) waits for them, and the case waits for any still running at its end. |
 
-Every action can also have `Role`, `Vars` (set before the action runs) and `FailCase` (see [Writing Steps](#writing_steps)).
+Every action can also have `Role`, `Vars` (set before the action runs) and `FailCase` (see above).
 
 A case with `Step` can be called from `Actions` with `Given`, `When`, `Then`, `And` or `But` instead of `Type: case`. These steps appear by name in the cucumber report:
 
@@ -404,102 +406,16 @@ Roles are defined at the beginning of the cases. You have to write the name of t
 
 ## <a id="actions"></a>Action Types
 
-## Appium/Selenium
+- **Appium/Selenium:** [click](#click), [send_keys](#send_keys), [wait_for](#wait_for), [navigate](#navigate), [get_url](#get_url), [get_text](#get_text), [get_attribute](#get_attribute), [context](#context), [get_current_context](#get_current_context), [get_contexts](#get_contexts), [get_source](#get_source), [set_network](#set_network), [scroll_to](#scroll_to), [screenshot](#screenshot), [wait_for_attribute](#wait_for_attribute), [visible_for](#visible_for), [visible_for_not_raise](#visible_for_not_raise), [wait_for_page_to_load](#wait_for_page_to_load), [collection_visible_for](#collection_visible_for), [wait_not_visible](#wait_not_visible), [execute_script](#execute_script), [visible](#visible), [reload_driver](#reload_driver), [driver_method](#driver_method)
+- **Only Browser:** [clear_field](#clear_field), [set_attribute](#set_attribute), [remove_attribute](#remove_attribute), [switch_window](#switch_window), [switch_frame](#switch_frame), [maximize](#maximize), [minimize](#minimize), [submit](#submit), [click_js](#click_js), [add_cookie](#add_cookie)
+- **Only Mobile:** [set_orientation](#set_orientation), [close_app](#close_app), [launch_app](#launch_app), [terminate_app](#terminate_app), [start_record/end_record](#start_record/end_record), [tap_by_coord](#tap_by_coord), [press](#press), [click_and_hold](#click_and_hold), [swipe_up/swipe_down](#swipe_up/swipe_down), [scroll_until_element_visible](#scroll_until_element_visible), [swipe_on_element](#swipe_on_element), [swipe_elements](#swipe_elements), [swipe_coord](#swipe_coord), [click_coord](#click_coord), [clipboard](#clipboard), [handle_ios_alert](#handle_ios_alert), [notifications](#notifications), [back](#back), [update_settings](#update_settings), [home_button](#home_button)
+- **Only Windows:** [reload_driver_with_new_window_handle](#reload_driver_with_new_window_handle)
+- **API:** [get_call](#get_call), [post_call](#post_call)
+- **Not Selenium/Appium:** [command](#command), [write_file](#write_file), [get_timestamp](#get_timestamp), [set_env_var](#set_env_var), [sleep](#sleep), [assert](#assert), [operation](#operation)
+- **[Conditions](#condition):** not a type, but a `Condition` that other types can use as a validation for the action to happen.
+- **Control Flow:** [case](#case), [if](#if), [loop](#loop), [sync](#sync), [timer](#timer). These types run cases or wait, instead of acting on a device. In a `ParallelRoles` case, they first wait for all actions before them to finish.
 
-1. [click](#click)
-2. [send_keys](#send_keys)
-3. [wait_for](#wait_for)
-4. [navigate](#navigate)
-5. [get_url](#get_url)
-6. [get_text](#get_text)
-7. [get_attribute](#get_attribute)
-8. [context](#context)
-9. [get_current_context](#get_current_context)
-10. [get_contexts](#get_contexts)
-11. [get_source](#get_source)
-12. [set_network](#set_network)
-13. [scroll_to](#scroll_to)
-14. [screenshot](#screenshot)
-15. [wait_for_attribute](#wait_for_attribute)
-16. [visible_for](#visible_for)
-17. [visible_for_not_raise](#visible_for_not_raise)
-18. [wait_for_page_to_load](#wait_for_page_to_load)
-19. [collection_visible_for](#collection_visible_for)
-20. [wait_not_visible](#wait_not_visible)
-21. [execute_script](#execute_script)
-22. [visible](#visible)
-23. [reload_driver](#reload_driver)
-24. [driver_method](#driver_method)
-
-## Only Browser
-
-1. [clear_field](#clear_field)
-2. [set_attribute](#set_attribute)
-3. [remove_attribute](#remove_attribute)
-4. [switch_window](#switch_window)
-5. [switch_frame](#switch_frame)
-6. [maximize](#maximize)
-7. [minimize](#minimize)
-8. [submit](#submit)
-9. [click_js](#click_js)
-10. [add_cookie](#add_cookie)
-
-
-## Only Mobile
-
-1. [set_orientation](#set_orientation)
-2. [close_app](#close_app)
-3. [launch_app](#launch_app)
-4. [terminate_app](#terminate_app)
-5. [start_record/end_record](#start_record/end_record)
-6. [tap_by_coord](#tap_by_coord)
-7. [press](#press)
-8. [click_and_hold](#click_and_hold)
-9. [swipe_up/swipe_down](#swipe_up/swipe_down)
-10. [scroll_until_element_visible](#scroll_until_element_visible)
-11. [swipe_on_element](#swipe_on_element)
-12. [swipe_elements](#swipe_elements)
-13. [swipe_coord](#swipe_coord)
-14. [click_coord](#click_coord)
-15. [clipboard](#clipboard)
-16. [handle_ios_alert](#handle_ios_alert)
-17. [notifications](#notifications)
-18. [back](#back)
-19. [update_settings](#update_settings)
-20. [home_button](#home_button)
-
-## Only Windows
-
-1. [reload_driver_with_new_window_handle](#reload_driver_with_new_window_handle)
-
-## API
-
-1. [get_call](#get_call)
-2. [post_call](#post_call)
-
-## Not Selenium/Appium
-
-1. [command](#command)
-2. [write_file](#write_file)
-3. [get_timestamp](#get_timestamp)
-4. [set_env_var](#set_env_var)
-5. [sleep](#sleep)
-6. [assert](#assert)
-7. [operation](#operation)
-
-This is not a type but can be used in different Types as a Validation for the action to happen: `Condition`
-
-8. [Conditions](#condition)
-
-## Control Flow
-
-These types run cases or wait, instead of acting on a device. In a `ParallelRoles` case, they first wait for all actions before them to finish.
-
-1. [case](#case)
-2. [if](#if)
-3. [loop](#loop)
-4. [sync](#sync)
-5. [timer](#timer)
+Every action can have `Role`, the role that runs it (e.g. `Role: role1`). Without it, the action runs on the case's main role, see [Roles](#roles). After the first `click` examples, the examples leave it out unless they need a specific role, as in `command` (a `command` role) or `timer` (`start`/`end`).
 
 ## Appium/Selenium
 
@@ -527,7 +443,6 @@ Both of these lists (Strategy/Id) must have the same size (number of elements):
 By default, the click action will be executed on the element midpoint (width * 0.5, height * 0.5), but it is possible to add offsets. These can be either absolute (in pixels) or relative (in fractions of the element width/height). While the values are not bound by the element dimensions, if using relative offsets, the [-0.5..0.5] range will cover the entire element width/height.
 
     - Type: click
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       OffsetX: 50 (Translates to (0.5 * width) + 50)
@@ -535,7 +450,6 @@ By default, the click action will be executed on the element midpoint (width * 0
       NoRaise: false/true (Default - false -> will raise error on fail)
 
     - Type: click
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       OffsetFractionX: 0.4 (Translates to 0.5 + 0.4 = 0.9 * width)
@@ -547,7 +461,6 @@ If an offset is needed only on one axis, the parameter for the other axis can be
 You can also add conditions, in which case the click action will be executed depending on the condition to be fulfilled:
 
     - Type: click
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       Condition:
@@ -561,7 +474,6 @@ Check [Conditions](#condition) section for more information.
 ### <a id="send_keys"></a>send_keys
 
     - Type: send_keys
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       Value: text to send
@@ -572,7 +484,6 @@ You can also set different Strategies and Ids as in the `click`  Type, and also 
 ### <a id="wait_for"></a>wait_for
 
     - Type: wait_for
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       NoRaise: false/true (Default - false -> will raise error on fail)
@@ -582,13 +493,11 @@ You can also set different Strategies and Ids as in the `click`  Type, and also 
 ### <a id="navigate"></a>navigate
 
     - Type: navigate
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: https://google.com
 
 ### <a id="get_url"></a>get_url
 
     - Type: get_url
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Greps:
         - var: SOME_VAR
           condition: nempty (Optional)
@@ -637,13 +546,11 @@ You can also set different Strategies and Ids as in the `click` Type. Greps expl
 ### <a id="context"></a>context
 
     - Type: context
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: context
 
 ### <a id="get_current_context"></a>get_current_context
 
     - Type: get_current_context
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Greps:
       - var: SOME_VAR
         attr: value (Mandatory)
@@ -656,19 +563,16 @@ You can also set different Strategies and Ids as in the `click` Type. Greps expl
 Prints all the available contexts
 
     - Type: get_contexts
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ### <a id="get_source"></a>get_source
 
 Gets the page source from the web or mobile app and writes it in `./page_source.xml`
 
     - Type: get_source
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ### <a id="set_network"></a>set_network
 
     - Type: set_network
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Condition: {offline: false, latency: 5, download_throughput: 2000, upload_throughput: 2000}
 
 ### <a id="scroll_to"></a>scroll_to
@@ -676,7 +580,6 @@ Gets the page source from the web or mobile app and writes it in `./page_source.
 It uses JavaScript to do the scroll within a webpage by using the injection of this method: `arguments[0].scrollIntoView(#{options});`. For it to work, you need to specify an element, and there is an optional `Options` value, which will default to `true`.
 
     - Type: scroll_to
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/predicate
       Id: //div[contains(text(), "http")]
       Options: true (optional)
@@ -686,7 +589,6 @@ It uses JavaScript to do the scroll within a webpage by using the injection of t
 Takes a screenshot of the Role device in use. You can specify to take screenshots in an interval, for a specific period of time (Optional). You can specify whether to use the same file name or use timestamps `Overwrite`.
 
     - Type: screenshot
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Interval:
         For: 10
         Every: 1
@@ -697,7 +599,6 @@ Takes a screenshot of the Role device in use. You can specify to take screenshot
 ### <a id="wait_for_attribute"></a>wait_for_attribute
 
     - Type: wait_for_attribute
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/predicate
       Id: //div[contains(text(), "http")]
       Attribute: Name
@@ -707,7 +608,6 @@ Takes a screenshot of the Role device in use. You can specify to take screenshot
 ### <a id="visible_for"></a>visible_for
 
     - Type: visible_for
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/predicate
       Id: //div[contains(text(), "http")]
       Time: 10
@@ -717,7 +617,6 @@ Takes a screenshot of the Role device in use. You can specify to take screenshot
 Like `visible_for`, but never fails the step: it returns once the element is no longer visible, or after `Time` seconds (default: the config `Timeout`). It is mainly used by the `visible_for` [Condition](#condition).
 
     - Type: visible_for_not_raise
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/predicate
       Id: //div[contains(text(), "http")]
       Time: 10
@@ -725,13 +624,11 @@ Like `visible_for`, but never fails the step: it returns once the element is no 
 ### <a id="wait_for_page_to_load"></a>wait_for_page_to_load
 
     - Type: wait_for_page_to_load
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Time: 10
 
 ### <a id="collection_visible_for"></a>collection_visible_for
 
     - Type: collection_visible_for
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Elements:
         - Strategy: id/css/xpath/uiautomator/class_chain/predicate
           Id: //div[contains(text(), "http")]
@@ -745,7 +642,6 @@ Like `visible_for`, but never fails the step: it returns once the element is no 
 Waits until the element specified is not visible.
 
     - Type: wait_not_visible
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/predicate
       Id: //div[contains(text(), "http")]
       Time: 10
@@ -757,13 +653,11 @@ Executes a specific script. For Selenium, the script value can be raw JavaScript
 Example for Selenium (set a console property):
 
     - Type: execute_script
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: window.localStorage.logLevel = '0'
 
 Example for Appium (launch Chrome on Android)
 
     - Type: execute_script
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: "mobile: launchApp"
       Params: { appId: com.android.chrome }
 
@@ -772,7 +666,6 @@ Example for Appium (launch Chrome on Android)
 Waits up to `Time` seconds (default 0.2) for the element to be present with `Value: true`, or absent otherwise (also when `Value` is left out). It never fails the step; it is mainly used by the `visible` [Condition](#condition). Use `wait_for` or `wait_not_visible` to fail the step.
 
     - Type: visible
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/predicate
       Id: //div[contains(text(), "http")]
       Time: 5
@@ -783,7 +676,6 @@ Waits up to `Time` seconds (default 0.2) for the element to be present with `Val
 Quits the role's driver and starts a new session with the same capabilities.
 
     - Type: reload_driver
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ### <a id="driver_method"></a>driver_method
 
@@ -794,7 +686,6 @@ Placeholder: it currently does nothing except log `TODO`.
 ### <a id="clear_field"></a>clear_field
 
     - Type: clear_field
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       NoRaise: false/true (Default - false -> will raise error on fail)
@@ -802,7 +693,6 @@ Placeholder: it currently does nothing except log `TODO`.
 ### <a id="set_attribute"></a>set_attribute
 
     - Type: set_attribute
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/... 
       Id: //some/path 
       Attribute: value
@@ -812,7 +702,6 @@ Placeholder: it currently does nothing except log `TODO`.
 ### <a id="remove_attribute"></a>remove_attribute
 
     - Type: remove_attribute
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/... 
       Id: //some/path 
       Attribute: value
@@ -824,14 +713,12 @@ Placeholder: it currently does nothing except log `TODO`.
 Switches to the provided window index.
 
     - Type: switch_window
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: 2 # (It is a number, and it will check if that window number exists)
       CheckTime: 10 # (For how long it will check that the windows exist)
 
 ### <a id="switch_frame"></a>switch_frame
 
     - Type: switch_frame
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: css (Only if Value isn't declared)
       Id: "[name='iFrameName']" # Only if Value isn't declared
       Value: Iframe_ID (Only if Strategy and Id aren't declared)
@@ -841,7 +728,6 @@ Switches to the provided window index.
 Maximizes the current window.
 
     - Type: maximize
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Width: 1000 (Optional)
       Height: 1000 (Optional)
 
@@ -850,14 +736,12 @@ Maximizes the current window.
 Minimizes the current window.
 
     - Type: minimize
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ### <a id="submit"></a>submit
 
 It only works with forms on web pages, so make sure to point to the form element
 
     - Type: submit
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       Condition:
@@ -870,7 +754,6 @@ It only works with forms on web pages, so make sure to point to the form element
 It is a different way to click on an element, but it uses Javascript interface.
 
     - Type: click_js
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       Condition:
@@ -884,7 +767,6 @@ It is a different way to click on an element, but it uses Javascript interface.
 It adds a cookie to the current browser.
 
     - Type: add_cookie
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Name: cookie_name
       Value: Value
 
@@ -893,7 +775,6 @@ It adds a cookie to the current browser.
 ### <a id="set_orientation"></a>set_orientation (Mobile)
 
     - Type: set_orientation
-      Role: role1
       Value: landscape/portrait
 
 ### <a id="close_app"></a>close_app (Mobile)
@@ -901,18 +782,15 @@ It adds a cookie to the current browser.
 Closes the app and leaves it running in the background.
 
     - Type: close_app
-      Role: role1
 
 ### <a id="launch_app"></a>launch_app (Mobile)
 
     - Type: launch_app
-      Role: role1
       Value: com.android.vending (Android app package / iOS bundle ID)
 
 ### <a id="terminate_app"></a>terminate_app
 
     - Type: terminate_app
-      Role: role1
       Value: com.apple.Preferences (Android app package / iOS bundle ID)
 
 ### <a id="start_record/end_record"></a>start_record/end_record (Mobile)
@@ -923,7 +801,6 @@ Closes the app and leaves it running in the background.
       FPS: 30 (Optional - iOS)
       Video_Type: h264 (Optional - iOS)
       Video_Quality: medium (Optional - iOS)
-      Role: role1
       Time: "180" # Timeout - optional
 
 You must use `end_record` after this previous method.
@@ -932,14 +809,12 @@ You must use `end_record` after this previous method.
       Value: video.mp4
       Height: $AND_CLI_SCREEN_HEIGHT$ (Optional - crops the height to the specified value)
       Width: $AND_CLI_SCREEN_WIDTH$ (Optional - crops the width to the specified value)
-      Role: role1
 
 ### <a id="tap_by_coord"></a>tap_by_coord
 
 Taps the element's top-left corner (its location), not its center. It takes `Strategy`, `Id`, `Condition` and `NoRaise` like `click`; click offsets are not supported.
 
     - Type: tap_by_coord
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       NoRaise: false/true (Default - false -> will raise error on fail)
@@ -955,7 +830,6 @@ It works similar to click, but it holds the pressing. The labels and options tha
 ### <a id="swipe_up/swipe_down"></a>swipe_up/swipe_down
 
     - Type: swipe_up/swipe_down
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/... (Element from where to start the swipe)
       Id: //some/path (Element from where to start the swipe)
       NoRaise: false/true (Default - false -> will raise error on fail)
@@ -965,14 +839,12 @@ It works similar to click, but it holds the pressing. The labels and options tha
 Scroll vertically (up or down) until the specified element is visible on the screen. This function accepts many optional parameters, but the simplest form is as follows:
 
     - Type: scroll_until_element_visible
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
 
 Set a specific background element to scroll on (the scroll target). If not specified, the scroll target is set to the entire visible window.
 
     - Type: scroll_until_element_visible
-      Role: role1
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       ScrollTarget:
@@ -988,7 +860,6 @@ Customize the swipe action:
 Example of changing all 5 parameters:
 
     - Type: scroll_until_element_visible
-      Role: role1
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       SwipeAction:
@@ -1001,7 +872,6 @@ Example of changing all 5 parameters:
 Set the scrolling timeout:
 
     - Type: scroll_until_element_visible
-      Role: role1
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       ScrollTimeout: 90 (In seconds - default is the global timeout)
@@ -1009,7 +879,6 @@ Set the scrolling timeout:
 Instruct the target element to be scrolled into full view. This means that once the element is visible, one additional swipe will be executed from the element location, to either the top or the bottom of the scroll target (depending on the scroll direction configured in the swipe action).
 
     - Type: scroll_until_element_visible
-      Role: role1
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       FullView: true/false (Default false)
@@ -1018,7 +887,6 @@ Instruct the target element to be scrolled into full view. This means that once 
 ### <a id="swipe_elements"></a>swipe_elements
 
     - Type: swipe_elements
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Element1: # From element
         Strategy: id/css/xpath/uiautomator/class_chain/... (Element from where to start the swipe)
         Id: //some/path (Element from where to start the swipe)
@@ -1031,7 +899,6 @@ Instruct the target element to be scrolled into full view. This means that once 
 Swipe in an arbitrary direction over a single element. By default, the swipe start and endpoints are at the element midpoint (width * 0.5, height * 0.5), which can be changed using offsets. These can be either absolute (in pixels) or relative (in fractions of the element width/height). See the [click](#click) action description for the values that these offsets can take. The swipe duration can also be configured (default is 1 second).
 
     - Type: swipe_on_element
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       OffsetStartX: 50 (Translates to (0.5 * width) + 50)
@@ -1042,7 +909,6 @@ Swipe in an arbitrary direction over a single element. By default, the swipe sta
       NoRaise: false/true (Default - false -> will raise error on fail)
 
     - Type: swipe_on_element
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/css/xpath/uiautomator/class_chain/...
       Id: //some/path
       OffsetStartFractionX: 0.4 (Translates to 0.5 + 0.4 = 0.9 * width)
@@ -1056,7 +922,6 @@ If only 1-3 offsets need to be changed, the other offsets can be omitted. Additi
 ### <a id="swipe_coord"></a>swipe_coord
 
     - Type: swipe_coord
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       StartX: 100
       StartY: 200
       EndX: 300
@@ -1066,7 +931,6 @@ If only 1-3 offsets need to be changed, the other offsets can be omitted. Additi
 ### <a id="click_coord"></a>click_coord
 
     - Type: click_coord
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       X: 100
       Y: 200
 
@@ -1077,7 +941,6 @@ if `X` and `Y` are not provided then middle of the screen is clicked.
 Gets the clipboard value from the device and assigns it to some Var using Greps.
 
     - Type: clipboard
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Greps:
         - var: SOME_VAR
           condition: nempty (Optional)
@@ -1091,7 +954,6 @@ iOS only. Checks for the presence of a native iOS alert. Does nothing if an aler
 Please note that [XCUITest Driver >=6.0.0 requires changing the active application in order to see such alerts in the app hierarchy](https://appium.github.io/appium-xcuitest-driver/latest/guides/troubleshooting/#interact-with-dialogs-managed-by-comapplespringboard). The `handle_ios_alert` function already does this implicitly.
 
     - Type: handle_ios_alert
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Strategy: id/xpath/class_chain/...
       Id: //path/to/button/in/alert
       AlertTime: 5 (Optional. How long to search for the alert itself - default is 1 second)
@@ -1101,21 +963,18 @@ Please note that [XCUITest Driver >=6.0.0 requires changing the active applicati
 Opens the notifications bar (Only Android)
 
     - Type: notifications
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ### <a id="back"></a>back
 
 Works as pressing the button `back` on the phone to go to the previous screen.
 
     - Type: back
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ### <a id="update_settings"></a>update_settings
 
 Updates Appium driver settings. The value must be provided as a JSON object. JSON keys can be optionally placed in quotes.
 
     - Type: update_settings
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: { waitForIdleTimeout: 10, 'allowInvisibleElements': true, "elementResponseAttributes": "name" }
 
 ### <a id="home_button"></a>home_button
@@ -1123,7 +982,6 @@ Updates Appium driver settings. The value must be provided as a JSON object. JSO
 Android only. Presses the home button on the role's device (through adb).
 
     - Type: home_button
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
 
 ## Only Windows
 
@@ -1132,7 +990,6 @@ Android only. Presses the home button on the role's device (through adb).
 Restarts the role's driver attached to another window (e.g. a window the app opened). The window is searched with PowerShell on the machine running TestRay, by `WindowTitle` (a PowerShell `-like` pattern, so `*` wildcards work) or by `Application` (process name). On other platforms it only logs a warning.
 
     - Type: reload_driver_with_new_window_handle
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       WindowTitle: "*Settings*" # or Application: notepad
       WindowNumber: -1 # Optional. Which of the matching windows, default -1 (the last one)
       Time: 30 # Optional. Seconds to search for the window, default 30
@@ -1142,7 +999,6 @@ Restarts the role's driver attached to another window (e.g. a window the app ope
 ### <a id="get_call"></a>get_call
 
     - Type: get_call
-      Role: role1
       Url: http://url.com
       Greps:
         - match: access_token
@@ -1156,7 +1012,6 @@ Without `File_Response`, the response must be JSON. Each grep `match` is a top-l
 ### <a id="post_call"></a>post_call
 
     - Type: post_call
-      Role: role1
       Url: http://url.com
       Body: { "data": "data" }
       Greps:
@@ -1171,7 +1026,6 @@ Here a grep `match` is looked up as plain text in the response body, and `var` g
 You can also get files with post_call:
 
     - Type: post_call
-      Role: role1
       Url: http://url.com
       Body: { "file": "./file.wav" }
       File_Response: $AND_CLI_folderPath$/file.wav
@@ -1194,7 +1048,6 @@ You can also send files. A list `Body` sends one request per item:
 ### <a id="command"></a>command
 
     - Type: command
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: echo Hello
       Raise: true/false (Raises an error if the command fails - Default false)
       Detach: true/false (Detaches the command line from main thread. Can't be used with Raise. Default false)
@@ -1202,7 +1055,6 @@ You can also send files. A list `Body` sends one request per item:
 You can use Greps using regex to get specific values from the input command or output:
 
     - Type: command
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: echo Hello
       Greps:
         - var: SOME_VAR
@@ -1218,7 +1070,6 @@ You can access any var throughout the code by using the wrapper `$AND_CLI_*$`, i
 This type is meant for writing files:
 
     - Type: write_file
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: Specific Value Text
       Name: name_of_the_file.txt # default is name.txt
       Folder: /Path/To/Folder # created, but currently not used: the file is written to Name, relative to the working directory
@@ -1229,7 +1080,6 @@ This type is meant for writing files:
 This type retrieves the UTC timestamp when it is executed, and you can write it in a specific file or to specific variable:
 
     - Type: get_timestamp
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Format: Date_Format -> DDMMYY -> check https://www.ibm.com/docs/en/zos/2.4.0?topic=functions-strftime-convert-formatted-time
       LocalTime: false/true (Default - false; if true, it will retrieve local time instead of UTC)
       File: name_of_the_file.txt # relative or full path to the file to write the date (Use when Var is not used)
@@ -1240,7 +1090,6 @@ This type retrieves the UTC timestamp when it is executed, and you can write it 
 This type sets a Variable to a specific value.
 
     - Type: set_env_var
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Value: Value
       Var: Variable_Name
 
@@ -1249,7 +1098,6 @@ This type sets a Variable to a specific value.
 This type stops the execution for the amount of time specified for the role that is written.
 
     - Type: sleep
-      Role: role1 (Optional. if not specified will use the first one defined in the case Roles)
       Time: 10
 
 ### <a id="assert"></a>assert
