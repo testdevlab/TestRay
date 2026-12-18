@@ -14,6 +14,7 @@ require_relative "device_drivers"
 # with its initialisation and control methods.
 class Device
   attr_accessor :device_name, :udid
+  attr_reader :driver_port
 
   def initialize(
     role:,
@@ -44,13 +45,24 @@ class Device
     @driver
   end
 
+  # Android fails on a busy systemPort, e.g. one an iOS simulator's WebDriverAgent still holds.
+  # iOS keeps its port, so a running WebDriverAgent can be reused
+  def skip_busy_system_port(other_roles_ports)
+    return if @platform != "Android" || @url || [@config_caps, @case_caps].any? { |caps| caps.key?("systemPort") }
+    port = @driver_port
+    port += 2 while AppiumServer.port_listening?(port) || (port != @driver_port && other_roles_ports.include?(port))
+    return if port == @driver_port
+    log_warn("Role '#{@role}': Port #{@driver_port} is busy! Using systemPort #{port}")
+    @driver_port = port
+  end
+
   # assemble the full capabilities for the device,
   # launch the server (if needed) and create the driver
   def build_driver()
     return if @application == "command"
     if @application == "desktop" # Selenium
       driverclass = SeleniumDriver.new(@url)
-      base_caps = case @app_details["Browser"]
+      case @app_details["Browser"]
         when "chrome"
           full_ops = driverclass.merge_chrome_ops(@config_caps, @case_caps)
           @driver = driverclass.build_chrome_driver(full_ops)
@@ -81,7 +93,7 @@ class Device
       driverclass = AppiumDriver.new(@device_name, @driver_port, @udid, @app_details, @url)
       base_caps = case @platform
         when "iOS" then driverclass.build_ios_caps()
-        when "Mac" then driverclass.build_mac_caps()
+        when "Mac" then driverclass.build_mac_caps((@config_caps || {}).merge(@case_caps || {}))
         when "Windows" then driverclass.build_windows_caps()
         else driverclass.build_android_caps()
       end
@@ -110,6 +122,7 @@ class Device
       else
         pid = spawn(command, [:out, :err]=>"/dev/null")
       end
+      Process.detach(pid)
     else
       if run_type == "capture"
         stdout, stderr, status = Open3.capture3(command)
@@ -117,15 +130,15 @@ class Device
       elsif run_type == "ruby"
         `#{command}`
       else
-        Open3.popen3(command) do |stdin, stdout, stderr, wait_thr|
-          exit_status = wait_thr.value
-          unless exit_status.success?
-            path = take_error_screenshot unless ["adb", "command"].include?(@application)
-            screenshot_error = (path ? "\nError Screenshot: #{path}" : "")
-            raise "#{@role}: failed command '#{command}'#{screenshot_error}" if action["Raise"]
-          end
-          output = stdout.read + stderr.read
+        # capture3 reads output while the command runs; waiting for exit first
+        # deadlocks once the output fills the pipe buffer
+        stdout, stderr, exit_status = Open3.capture3(command)
+        unless exit_status.success?
+          path = take_error_screenshot unless ["adb", "command"].include?(@application)
+          screenshot_error = (path ? "\nError Screenshot: #{path}" : "")
+          raise "#{@role}: failed command '#{command}'#{screenshot_error}" if action["Raise"]
         end
+        output = stdout + stderr
       end
     end
 
@@ -248,7 +261,6 @@ class Device
   end
 
   # launches the app specified by the Android app package / iOS bundle ID
-  # defaults to the app under test if Value is not provided
   # Accepts:
   #   Value
   def launch_app(action)
@@ -262,7 +274,6 @@ class Device
   end
 
   # closes the app specified by the Android app package / iOS bundle ID
-  # defaults to the app under test if Value is not provided
   # Accepts:
   #   Value
   def terminate_app(action)
@@ -408,7 +419,7 @@ class Device
                  @options["screenPercentage"].split("x")[1].to_f
         width = @options["resolution"].split("x")[0].to_f *
                 @options["screenPercentage"].split("x")[0].to_f
-      else
+      elsif @options && @options["screenPercentage"]
         log_info("screenPercentage format is wrong: " +
                "#{@options["screenPercentage"]}. Should be: [width]x[height]")
       end
@@ -484,6 +495,7 @@ class Device
         error = e
       end
       break if (Time.now - before_find) >= wait_time
+      sleep 0.1
     end
 
     if error && !action["NoRaise"]
@@ -523,6 +535,7 @@ class Device
   #   NoRaise
   def tap_by_coord(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     el_location = el.location
     log_info("#{@role}: element coordinates: x -> #{el_location.x}, y -> #{el_location.y}")
     @driver.action.move_to_location(el_location.x, el_location.y).pointer_down(:left).release.perform
@@ -555,6 +568,7 @@ class Device
         error = e
       end
       break if (Time.now - before_find) >= wait_time
+      sleep 0.1
     end
     if error && !action["NoRaise"]
       path = take_error_screenshot()
@@ -596,6 +610,7 @@ class Device
         error = e
       end
       break if (Time.now - before_find) >= wait_time
+      sleep 0.1
     end
     if error && !action["NoRaise"]
       path = take_error_screenshot()
@@ -621,29 +636,33 @@ class Device
 
     start = Time.now
     error = nil
+    keys = nil
 
     while (Time.now - start) < @timeout
       begin
-        if convert_value(value) == "backspace"
-            el.send_keys(:backspace)
+        # converted once, so a $AND_CMD_$ value runs its command only once
+        keys ||= convert_value(value)
+        if keys == "backspace"
+          el ? el.send_keys(:backspace) : @driver.action.send_keys(:backspace).perform
         elsif !action["Actions"] && el
-          el.send_keys(convert_value(value))
+          el.send_keys(keys)
         else
-          if convert_value(value) == "enter"
+          if keys == "enter"
             @driver.action.send_keys(:enter).perform
-          elsif convert_value(value) == "arrow_down"
+          elsif keys == "arrow_down"
             @driver.action.send_keys(:arrow_down).perform
-          elsif convert_value(value) == "tab"
+          elsif keys == "tab"
             @driver.action.send_keys(:tab).perform
           elsif el
-            @driver.action.send_keys(convert_value(value), el).perform
+            @driver.action.send_keys(keys, el).perform
           else
-            @driver.action.send_keys(convert_value(value)).perform
+            @driver.action.send_keys(keys).perform
           end
         end
         return
       rescue => e
         error = e
+        sleep 0.1
       end
     end
     if error && !action["NoRaise"]
@@ -663,6 +682,10 @@ class Device
       el = wait_for(action)
       return unless el
     end
+    unless el
+      raise "#{@role}: clear_field requires Strategy and Id, Actions is not supported" unless action["NoRaise"]
+      return
+    end
     start = Time.now
     error = nil
     while (Time.now - start) < @timeout
@@ -671,6 +694,7 @@ class Device
         return
       rescue => e
         error = e
+        sleep 0.1
       end
     end
     if error && !action["NoRaise"]
@@ -685,6 +709,7 @@ class Device
   #   Id
   def swipe_up(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     el_location = el.location
 
     @driver.action
@@ -700,6 +725,7 @@ class Device
   #   Id
   def swipe_down(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     el_location = el.location
 
     @driver.action
@@ -720,8 +746,8 @@ class Device
   #     RecheckAfterScrolls
   #   SwipeAction
   #     OffsetFractionX
-  #     StartFractionY
-  #     EndFractionY
+  #     OffsetStartFractionY
+  #     OffsetEndFractionY
   #     SwipeSpeedMultiplier
   #     SwipePauseDuration
   #   ScrollTimeout
@@ -755,6 +781,10 @@ class Device
         recheck_after_scrolls = convert_value(action["ScrollTarget"]["RecheckAfterScrolls"]).to_i
       end
       bg_el = wait_for(action["ScrollTarget"])
+      if skip_missing_element?(action["ScrollTarget"], bg_el)
+        return if original_noraise
+        raise "\n#{@role}: ScrollTarget '#{action["ScrollTarget"]["Strategy"]}:#{action["ScrollTarget"]["Id"]}' was not found"
+      end
       y_top = bg_el.location.y
       y_bottom = bg_el.location.y + bg_el.size.height
       x_point = bg_el.location.x + (bg_el.size.width * (0.5 + x_frac))
@@ -805,6 +835,8 @@ class Device
       # recalculate the scroll target properties if the recheck variable is set
       next unless action.key?("ScrollTarget") && scrolls == recheck_after_scrolls
       bg_el = wait_for(action["ScrollTarget"])
+      # target gone (NoRaise): keep scrolling with the previous coordinates
+      next if skip_missing_element?(action["ScrollTarget"], bg_el)
       y_top = bg_el.location.y
       y_bottom = bg_el.location.y + bg_el.size.height
       x_point = bg_el.location.x + (bg_el.size.width * (0.5 + x_frac))
@@ -821,7 +853,9 @@ class Device
   def swipe_elements(action)
     # swipe from element1 to element2
     el1 = wait_for(action["Element1"])
+    return if skip_missing_element?(action["Element1"], el1)
     el2 = wait_for(action["Element2"])
+    return if skip_missing_element?(action["Element2"], el2)
     el1_x = el1.location.x + (el1.size.width / 2)
     el1_y = el1.location.y + (el1.size.height / 2)
     el2_x = el2.location.x + (el2.size.width / 2)
@@ -850,6 +884,7 @@ class Device
   #   SwipeTime
   def swipe_on_element(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     swipe_time = action.key?("SwipeTime") ? action["SwipeTime"] : 1
     elx_midpoint = el.location.x + el.size.width * 0.5
     ely_midpoint = el.location.y + el.size.height * 0.5
@@ -888,8 +923,8 @@ class Device
   # Accepts:
   #   StartX
   #   StartY
-  #   OffsetX
-  #   OffsetY
+  #   EndX
+  #   EndY
   #   Duration
   def swipe_coord(action)
     start_x = action["StartX"]
@@ -958,6 +993,7 @@ class Device
   #   Value
   def set_attribute(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
 
     attribute = convert_value(action["Attribute"])
     value = convert_value(action["Value"])
@@ -974,6 +1010,7 @@ class Device
   #   Attribute
   def remove_attribute(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
 
     attribute = convert_value(action["Attribute"])
 
@@ -1000,7 +1037,7 @@ class Device
     # TODO: Grep context into variables
   end
 
-  # parses and saves the source code for currect page.
+  # parses and saves the source code for current page.
   def get_source(action)
     source = if @platform.nil? || @platform == "desktop"
       @driver.page_source
@@ -1031,7 +1068,9 @@ class Device
   #   CheckTime
   def switch_window(action)
     index = action["Value"]
+    index = Integer(convert_value(index), 10) if index.is_a?(String)
     wait_time = (action["CheckTime"] ? action["CheckTime"] : @timeout)
+    wait_time = Float(convert_value(wait_time)) if wait_time.is_a?(String)
     start = Time.now
     found = false
     while (Time.now - start) < wait_time
@@ -1050,9 +1089,12 @@ class Device
     @driver.switch_to.window @driver.window_handles[index.to_i]
   end
 
-    # switches to the provided window index.
+  # switches to the frame given by Value (index, name or "parent")
+  # or by the element found with Strategy + Id.
   # Accepts:
   #   Value
+  #   Strategy
+  #   Id
   def switch_frame(action)
     index = action["Value"]
     if action["Id"] && action["Strategy"]
@@ -1073,7 +1115,7 @@ class Device
       begin
       @driver.switch_to.frame index
       rescue => e
-        log_info("#{@role}: There was an error while switching frames: #{e.message}", "error")
+        log_error("#{@role}: There was an error while switching frames: #{e.message}")
       end
     end
   end
@@ -1093,8 +1135,10 @@ class Device
 
     while (Time.now - start) < @timeout
       el = wait_for(action)
+      return if skip_missing_element?(action, el)
       value = el.text
       log_info("#{@role}: Element text: #{value}") if value
+      return if greps.empty?
 
       greps.each do |grep|
         if value
@@ -1105,6 +1149,7 @@ class Device
         end
       end
       break if found
+      sleep 0.2
     end
 
     if !found
@@ -1122,9 +1167,9 @@ class Device
   #   Condition
   def wait_for(action)
     locator_strategy, id = action["Strategy"], action["Id"]
-    if action["Condition"]
-      return unless check_condition(action)
-    end
+    # set after check_condition, whose own element lookups also run wait_for
+    Thread.current[:testray_condition_unmet] = action["Condition"] ? !check_condition(action) : false
+    return if Thread.current[:testray_condition_unmet]
 
     wait_time = (action["Time"] ? action["Time"] : @timeout)
     wait_time = (action["CheckTime"] ? action["CheckTime"] : wait_time)
@@ -1141,11 +1186,13 @@ class Device
         begin
           if index
             els = @driver.find_elements(locator_strategy, id)
-            if index.is_a?(String) && index == "last"
+            index_value = index.is_a?(String) ? convert_value(index) : index
+            if index_value == "last"
               log_info("#{@role}: Index element: #{els.length - 1}")
               el = els[-1]
             else
-              el = (els.length > index ? els[index] : els[-1])
+              index_value = Integer(index_value, 10) if index_value.is_a?(String)
+              el = (els.length > index_value ? els[index_value] : els[-1])
             end
           else
             el = @driver.find_element(locator_strategy, id)
@@ -1157,12 +1204,14 @@ class Device
         end
       end
     else
+      raise "#{@role}: Element Id must be a string or a list, got: #{id.inspect}" unless id.respond_to?(:each)
       while (Time.now - start) < wait_time
         i = 0
         id.each do |locator|
           locator = convert_value(locator)
+          strategy = locator_strategy.is_a?(Array) ? locator_strategy[i] : locator_strategy
           begin
-            el = @driver.find_element(convert_value(locator_strategy[i]), locator)
+            el = @driver.find_element(convert_value(strategy), locator)
             return el
           rescue => e
             exception = e
@@ -1205,7 +1254,7 @@ class Device
   # Accepts:
   #   Name
   #   Folder
-  #   Options
+  #   Value
   def write_file(action)
     log_info("#{@role}: writing file")
     name = (action["Name"] ? convert_value(action["Name"]) : "name.txt")
@@ -1222,17 +1271,20 @@ class Device
 
   def submit(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     el.submit
   end
 
   def scroll_to(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     options = (action["Options"] ? action["Options"] : "true")
     @driver.execute_script("arguments[0].scrollIntoView(#{options});", el)
   end
 
   def click_js(action)
     el = wait_for(action)
+    return if skip_missing_element?(action, el)
     @driver.execute_script("arguments[0].click();", el)
   end
 
@@ -1282,7 +1334,7 @@ class Device
         File.open(path, "wb") { |f| f.write(Base64.decode64(screenshot_file)) }
       end
 
-      break if Time.now - start > interval_for
+      break if Time.now - start > interval_for || interval_every == 0.0 # 0 would sleep(NaN)
       sleep(interval_every - (Time.now - start).to_f % interval_every)
     end
   end
@@ -1304,9 +1356,8 @@ class Device
     while (Time.now - start) < default_wait_time
       begin
         el = @driver.find_element(locator_strategy, id)
-        if el.attribute(att) == value
-          return el
-        end
+        return el if el.attribute(att) == value
+        sleep(0.1)
       rescue => e
         exception = e
         sleep(0.1)
@@ -1327,6 +1378,7 @@ class Device
     while (Time.now - start) < time.to_f
       action["Time"] = 0.2
       self.wait_for(action)
+      sleep 0.1
     end
   end
 
@@ -1354,7 +1406,7 @@ class Device
         sleep 0.2
       else
         action["Time"] = @timeout
-        # If it wasn't visible from the begining but we expect
+        # If it wasn't visible from the beginning but we expect
         # Value: false (Not visible), then it should return true
         return !value
       end
@@ -1375,6 +1427,7 @@ class Device
         element["Time"] = 0.2
         self.wait_for(element)
       end
+      sleep 0.1
     end
   end
 
@@ -1504,13 +1557,17 @@ class Device
           return assert_condition(action, condition)
         end
       elsif condition["Operation"].downcase == "att" # Attribute Equal
-        unless wait_for(action).attribute(convert_value(condition["Value"])) == convert_value(condition["Result"])
+        el = find_condition_element(action)
+        unless el && el.attribute(convert_value(condition["Value"])) == convert_value(condition["Result"])
           return assert_condition(action, condition)
         end
       elsif condition["Operation"].downcase == "natt" # Attribute not Equal
-        if wait_for(action).attribute(convert_value(condition["Value"])) == convert_value(condition["Result"])
+        el = find_condition_element(action)
+        if el.nil? || el.attribute(convert_value(condition["Value"])) == convert_value(condition["Result"])
           return assert_condition(action, condition)
         end
+      else
+        log_warn("#{@role}: Unknown condition operation '#{condition["Operation"]}', skipping it")
       end
     end
     log_info("#{@role}: Info: All conditions met")
@@ -1526,21 +1583,37 @@ class Device
       "'#{action["Strategy"]}:#{action["Id"]}', with 'Value: " +
       "#{convert_value(condition["Value"])}' and expected " +
       "'Result: #{convert_value(condition["Result"])}' " +
-      "wasn't fullfiled\nError Screenshot: #{path}"
+      "wasn't fulfilled\nError Screenshot: #{path}"
     else
       log_info "#{@role}: Info: condition '#{operation}' for element " +
       "'#{action["Strategy"]}:#{action["Id"]}', with Value: " +
       "#{convert_value(condition["Value"])} and expected " +
       "result: #{convert_value(condition["Result"])} " +
-      "wasn't fullfiled"
+      "wasn't fulfilled"
     end
 
     return false
   end
 
 
+  # wait_for without the Condition, so it doesn't call check_condition again.
+  # A missing element returns nil, and the condition's Raise decides
+  def find_condition_element(action)
+    wait_for(action.reject { |key, _| key == "Condition" }.merge("NoRaise" => true))
+  end
+
   private :check_condition
   private :assert_condition
+  private :find_condition_element
+
+  # Skips the action when wait_for gave nil for NoRaise or an unmet Condition;
+  # otherwise, e.g. an Index with no match, it fails
+  def skip_missing_element?(action, el)
+    return false if el
+    return true if action["NoRaise"] || Thread.current[:testray_condition_unmet]
+    raise "\n#{@role}: Element '#{action["Strategy"]}:#{action["Id"]}' was not found"
+  end
+  private :skip_missing_element?
 
   # continuously check the state of the call for the specified time
   # (connected, connecting, dropped, etc)
@@ -1660,11 +1733,6 @@ class Device
 
 
   # Reload driver
-  # Accepts:
-  #   Asserts
-  #     WindowNumber
-  #     WindowTitle
-  #     Application
   def reload_driver(action)
     stop_driver()
     build_driver()
@@ -1673,13 +1741,12 @@ class Device
 
   # Reload driver with a new window handle
   # Accepts:
-  #   Asserts
-  #     WindowNumber
-  #     WindowTitle
-  #     Application
+  #   WindowTitle or Application
+  #   WindowNumber
+  #   Time
   def reload_driver_with_new_window_handle(action)
     if @platform != 'Windows'
-      log_warn('Tried to execute this on ', @platform, 'when this is supposed to only work on windows')
+      log_warn("Tried to execute this on #{@platform} when this is supposed to only work on windows")
       return
     end
 
@@ -1700,11 +1767,10 @@ class Device
     driverclass = AppiumDriver.new(@device_name, @driver_port, @udid, @app_details, @url)
     base_caps = driverclass.build_windows_caps()
     base_caps['appTopLevelWindow'] = window_handle.to_s(16)
-    # STOPING PREVIOUS DRIVER
+    # STOPPING PREVIOUS DRIVER
     stop_driver()
     # START DRIVER WITH CUSTOM WINDOW
     full_caps = driverclass.merge_full_caps(base_caps, @config_caps, @case_caps)
-    puts('New capabilities are: ', full_caps)
     @driver = driverclass.build_appium_driver(full_caps, @url)
     start_driver()
   end
@@ -1727,6 +1793,7 @@ class Device
       # check for class mismatches
       if ["contain", "n_contain"].include?(op)
         raise "#{@role}: Value '#{cmp_var}' should be a String!" unless cmp_var.is_a?(String)
+        raise "#{@role}: Var '#{assert["Var"]}' is not set!" if src_var.nil?
       elsif ["eq", "ne"].include?(op)
         if cmp_var.is_a?(Numeric)
           src_var = src_var.to_i if src_var.to_i.to_s == src_var
@@ -1772,7 +1839,7 @@ class Device
         raise "#{@role}: The Var was '#{src_var}', but it was expected " +
               "to #{on_fail_text} '#{cmp_var}'#{screenshot_error}"
       end
-      log_info "#{@role}: Succesful Assert -> '#{src_var}' - #{assert["Type"]} - '#{cmp_var}'"
+      log_info "#{@role}: Successful Assert -> '#{src_var}' - #{assert["Type"]} - '#{cmp_var}'"
     end
   end
 

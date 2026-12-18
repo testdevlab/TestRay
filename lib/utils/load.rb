@@ -23,9 +23,13 @@ def load_case_specific_parameters(case_name, steps, parent_setup_params)
   else
     logfile_name = "#{case_name}_log.txt"
   end
-  File.delete(logfile_name) if File.exist?(logfile_name)
   ENV["LOG_FILE"] = logfile_name
   set_case_log_report(case_name, File.join(Dir.pwd, "Reports", "logs", logfile_name))
+end
+
+# Psych 4 (Ruby 3.1+) rejects the aliases and dates older Rubies loaded; case files are trusted
+def load_yaml_file(path)
+  YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(path) : YAML.load_file(path)
 end
 
 ########################################################
@@ -40,7 +44,7 @@ def load_config_file(print_path = false)
   log_debug("Using configuration file: #{conf_path}") if print_path
   $config = nil
   begin
-    $config = YAML.load_file(conf_path)
+    $config = load_yaml_file(conf_path)
   rescue => e
     log_abort("Could not load config file!\n#{e.message}")
   end
@@ -54,7 +58,7 @@ def load_case_files()
     Dir.glob("cases/**/case*.yaml").each do |filename|
       casefile_path = File.join(Dir.getwd(), filename)
       log_debug("Found case file: #{casefile_path}")
-      yaml_file = YAML.load_file(casefile_path)
+      yaml_file = load_yaml_file(casefile_path)
       next unless yaml_file
       cases.merge!(yaml_file)
 
@@ -88,6 +92,14 @@ def load_case_files()
   return cases
 end
 
+# Like load_case_files, but skips unloadable files and doesn't abort on duplicate names
+def load_case_files_without_checks()
+  Dir.glob("cases/**/case*.yaml").each_with_object({}) do |filename, cases|
+    yaml_file = load_yaml_file(File.join(Dir.getwd(), filename)) rescue nil
+    cases.merge!(yaml_file) if yaml_file.is_a?(Hash)
+  end
+end
+
 # Load all the YAML set files, matched by sets/**/set*.yaml
 def load_set_files()
   set_name_files = {}
@@ -97,7 +109,7 @@ def load_set_files()
     Dir.glob("sets/**/set*.yaml").each do |filename|
       setfile_path = File.join(Dir.getwd(), filename)
       log_info("Found set file: #{setfile_path}")
-      yaml_file = YAML.load_file(setfile_path)
+      yaml_file = load_yaml_file(setfile_path)
       next unless yaml_file
       sets.merge!(yaml_file)
 
@@ -140,7 +152,7 @@ def load_case_file(filename)
     log_abort("The case file '#{filename}' doesn't exist!")
   end
   begin
-    case_file = YAML.load_file(casefile_path)
+    case_file = load_yaml_file(casefile_path)
     File.open(casefile_path, "r") do |file|
       # find words with no preceding spaces and a succeeding colon (= case names)
       case_names = file.read.scan(/(?:\n|^)(\w+):/).flatten

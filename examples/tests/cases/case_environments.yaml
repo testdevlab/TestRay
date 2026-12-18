@@ -98,7 +98,7 @@ TestEnvironment4:
   Actions:
     - Type: command
       Role: command1
-      Value: echo $VAR_1 # SOULDNT PRINT ANYTHING
+      Value: echo $VAR_1 # SHOULDN'T PRINT ANYTHING
     - Type: command
       Role: command1
       Value: echo $VAR_5

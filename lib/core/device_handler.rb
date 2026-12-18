@@ -46,7 +46,10 @@ class DeviceHandler
     log_info("All role handlers created and fully configured!")
 
     # build the full capabilities for each device and launch Appium servers where needed
-    @devices.values.each { |device| device.build_driver }
+    @devices.values.each do |device|
+      device.skip_busy_system_port(@devices.values.reject { |other| other.equal?(device) }.map(&:driver_port))
+      device.build_driver
+    end
   end
 
   # Create Device class instance for an individual case role
@@ -157,23 +160,12 @@ class DeviceHandler
   def start_drivers
     Android.initialise_appium_commands
     begin
-      retries ||= 1
-      threads = []
-      @devices.each do |role, device|
-        threads.append(Thread.new { device.start_driver })
-      end
-      threads.each do |thread|
-        thread.join
-      end
+      threads = @devices.values.map { |device| Thread.new { device.start_driver } }
+      threads.each(&:join)
     rescue => e
-      log_error("Driver start ##{retries} is unsuccessful. Error:")
-      log_error("#{e.message}")
-      if (retries += 1) < 1
-        Android.take_screenshots
-        retry
-      else
-        raise e
-      end
+      log_error("Driver start is unsuccessful. Error:")
+      log_error(e.message)
+      raise e
     end
   end
 

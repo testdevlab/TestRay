@@ -18,7 +18,10 @@ module ControlFlowTypes
       end
     end
     log_debug("Starting new case thread for #{case_name}")
+    # a new thread doesn't see this thread's main role
+    main_role = Thread.current[:testray_mainrole]
     case_thread = Thread.new do
+      Thread.current[:testray_mainrole] = main_role
       run(case_name, get_parent_params(action))
       log_info("Finished parallel-enabled case #{case_name}")
     end
@@ -52,6 +55,8 @@ module ControlFlowTypes
     else
       log_info("Sync: Creating sync file...")
       File.open("sync.txt", "wb") { |f| f.write value }
+      # the writer removes it on exit, also after an abort, so a later run can't match a stale value
+      $sync_file_cleanup ||= at_exit { File.delete("sync.txt") rescue SystemCallError }
     end
     log_info("Sync: Synced step with value: #{value}")
   end
@@ -87,7 +92,7 @@ module ControlFlowTypes
         break
       rescue => e
         # will only ever be entered if run() fails, so if if_succeeded -> do_case exists
-        raise "The case #{do_case_name} has failed!" if if_succeeded # && !do_case_name.nil?
+        raise "The case #{do_case_name} has failed! #{e.message}" if if_succeeded # && !do_case_name.nil?
       end
     end
     if !if_succeeded && action.key?("Else_Case") && !action["Else_Case"].nil?
@@ -100,10 +105,15 @@ module ControlFlowTypes
   # execute a case several times in a loop
   def loop_handler(action, _case)
     parent_params = get_parent_params(action)
-    (0...action["Times"]).each do
-      run(action["Case"], parent_params)
+    case_name = action["Case"]
+    # only expand vars, so names such as integer YAML keys are looked up as before
+    case_name = convert_value(case_name) if case_name.is_a?(String) && case_name.include?("$AND_")
+    times = action["Times"]
+    times = Integer(convert_value(times), 10) if times.is_a?(String)
+    (0...times).each do
+      run(case_name, parent_params)
     end
-    log_info("Finished looping case #{action["Case"]}, resuming parent case #{_case}")
+    log_info("Finished looping case #{case_name}, resuming parent case #{_case}")
   end
 
   # record the execution time of some actions

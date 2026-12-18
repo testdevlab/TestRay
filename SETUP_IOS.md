@@ -2,7 +2,7 @@
 This document describes the steps to set up a real iOS device for automation with TestRay.
 It is assumed that you have already completed the prerequisite installations described in the TestRay setup - if not, please see [this document](./SETUP.md).
 
-These instructions were tested on an M1 Mac running Xcode 12.4 and Appium 1.20.2, with an iPhone 6s running iOS 14.4.
+These instructions were tested on an M1 Mac running Xcode 12.4 and Appium 1.20.2, with an iPhone 6s running iOS 14.4. On Appium 2 and newer, first install the iOS driver with `appium driver install xcuitest`.
 
 ## Core Setup
 First and most important thing - you need an Apple ID, which will be used continuously. This Apple ID should NOT already be actively used for iOS automation on another Mac, because running tests builds a developer profile specific to that Mac, and invalidates the profiles on any other Macs using that account (until they are rebuilt again).
@@ -26,12 +26,14 @@ First and most important thing - you need an Apple ID, which will be used contin
 5. On computer: in terminal, run `xcrun xctrace list devices`
         The command will return a bunch of installed iOS devices. Most of these are simulators, but the first ones on the list should be real devices, and your iDevice name should be among them.
         The entry will also include the device's OS version and UDID (identification string) - you do not need them if you only want to run tests on this device, but if you plan to also develop them, note down the device name and UDID!
-6. Appium communicates with your iDevice using the WebDriverAgent tool, which is packaged as an Xcode project. First switch to its directory in the terminal, by running `cd /usr/local/lib/node_modules/appium/node_modules/appium-webdriveragent`
+6. Appium communicates with your iDevice using the WebDriverAgent tool, which is packaged as an Xcode project. First switch to its directory in the terminal:
+        Appium 2 and newer: `cd ~/.appium/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent`
+        Appium 1: `cd /usr/local/lib/node_modules/appium/node_modules/appium-webdriveragent`
 7. Run `mkdir -p Resources/WebDriverAgent.bundle`
 8. Open the Xcode project by running `open WebDriverAgent.xcodeproj`
 9. In the left side panel, click on WebDriverAgent at the top
 10. In the middle-left section, under Targets, select WebDriverAgentLib. In the middle section, switch to the Signing & Capabilities tab, and change Team to the one for your Apple ID
-11. Repeat Step 10 for the WebDriverAgentRunner target. However, now it should return an error:
+11. Repeat Step 10 for the WebDriverAgentRunner target. This time Xcode shows a signing error, which the next step fixes.
 12. Still under WebDriverAgentRunner, switch to the Build Settings tab. In the Packaging section, find Product Bundle Identifier (it should be `com.facebook.WebDriverAgentRunner`), and change the facebook part to something unique, for example `com.testray26.WebDriverAgentRunner`. Again, it should be completely unique, otherwise you will break the tests of other people using the same identifier! Then switch back to the Signing & Capabilities tab and confirm that no errors are shown.
 13. Repeat Step 10 once more, for the IntegrationApp target. You should also get the same error as in Step 11.
 14. Repeat Step 12 for the IntegrationApp target. Your new bundle identifier here should be something like `com.testray26.IntegrationApp`.
@@ -43,7 +45,7 @@ First and most important thing - you need an Apple ID, which will be used contin
         Eventually the build step should succeed, the IntegrationApp should get installed on the iDevice, but the test should fail - this is expected!
 19. On iDevice: Settings -> General -> Device Management -> Apple Development -> Trust "Apple Development" -> Trust
 20. Back in Xcode: select Product -> Scheme -> WebDriverAgentRunner
-21. Run Product -> Test. The WebDriverAgentRunner-Runner app should get installed, and the agent should be running, like so:
+21. Run Product -> Test. The WebDriverAgentRunner-Runner app should get installed, and the agent should be running.
 22. Press the stop button to end the execution.
 
 
@@ -138,6 +140,6 @@ The goal here is to download a newer version of `libimobiledevice`, <u>but not t
     b) `make`
     
     c) `sudo make install` (enter your password if required)
-9. Confirm that the correct `idevicescreenshot` was successfully installed by running `idevicescreenshot -v` - should be 1.3.1
+5. Confirm that the correct `idevicescreenshot` was successfully installed by running `idevicescreenshot -v` - should be 1.3.1
 
 

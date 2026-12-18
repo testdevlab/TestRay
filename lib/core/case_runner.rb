@@ -67,7 +67,8 @@ class CaseRunner
         logger_step_fail(case_name, @main_case, @main_case_id, e.message) if case_name != @main_case
         raise "There was an error in case '#{case_name}': #{e.message}"
       end
-        
+      log_warn("Ignoring error in case '#{case_name}' (NoRaise): #{e.message}")
+
       # error was not raised -> return so that aftercases are not called twice
       return
     end
@@ -100,6 +101,7 @@ class CaseRunner
     # identify the main role (either from case header or parent case)
     main_role = convert_value(steps["Roles"][0]["Role"]) if steps.key?("Roles")
     main_role = convert_value(parent_role) unless parent_role.nil?
+    Thread.current[:testray_mainrole] = main_role
     ENV["MAINROLE"] = main_role
 
     # iterate through case actions
@@ -125,6 +127,10 @@ class CaseRunner
 
       # for generic actions, add to structure and proceed
       unless SYNC_ACTIONS.include?(action["Type"])
+        if action_role.nil?
+          raise "Case '#{case_name}' has no 'Roles' and was called without a 'Role', " +
+                "so action '#{action["Type"]}' has no role to run on!"
+        end
         action_role.split(",").each do |role|
           if exec_type == "parallel"
             actions[role] = [] if actions[role] == nil
@@ -217,17 +223,22 @@ class CaseRunner
       if action["Type"] == "sleep"
         @device_handler.devices[role].pause(action["Time"])
       else
-        @device_handler.devices[role].send(action["Type"], action)
+        # device methods modify the action they get (including nested values such
+        # as Headers), so each run (loops, retries, parallel roles) needs its own
+        # deep copy of the case definition
+        @device_handler.devices[role].send(action["Type"], Marshal.load(Marshal.dump(action)))
       end
     rescue RuntimeError => e
       raise e unless action["FailCase"]
       log_info("Received error '#{e.message}' while running #{action} action, " +
             "will execute callback")
+      fail_case = action["FailCase"]
+      fail_case = fail_case.reduce({}, :merge) if fail_case.is_a?(Array)
       parent_params = {}
       parent_params["Role"] = role if action.key?("Role")
       parent_params["Vars"] = action["Vars"] if action.key?("Vars")
-      run(action["FailCase"]["Value"], parent_params)
-      raise e unless action["FailCase"]["ContinueOnFail"]
+      run(fail_case["Value"], parent_params)
+      raise e unless fail_case["ContinueOnFail"]
     end
   end
 end
@@ -252,19 +263,24 @@ def log_step(role, action)
     "End -> X:'#{action["EndX"]}', Y: '#{action["EndY"]}'")
   elsif action["Type"] == "execute_script" && action.key?("Params")
     log_info("Role: '#{role}', Action: '#{action["Type"]}', " +
-    "Value: '#{convert_value(action["Value"])}', " +
-    "Params: '#{convert_value(action["Params"])}'")
+    "Value: '#{loggable_value(action["Value"])}', " +
+    "Params: '#{loggable_value(action["Params"])}'")
   else
     if action["Strategy"] && action["Value"]
       log_info("Role: '#{role}', Action: '#{action["Type"]}', " +
             "Element: '#{action["Strategy"]}:#{action["Id"]}', " +
-            "Value: '#{convert_value(action["Value"])}'")
+            "Value: '#{loggable_value(action["Value"])}'")
     elsif action["Strategy"]
       log_info("Role: '#{role}', Action: '#{action["Type"]}', " +
           "Element: '#{action["Strategy"]}:#{action["Id"]}'")
     else
       log_info("Role: '#{role}', Action: '#{action["Type"]}', " +
-        "Value: '#{convert_value(action["Value"])}'")
+        "Value: '#{loggable_value(action["Value"])}'")
     end
   end
+end
+
+# Logs values with $AND_CMD_ unexpanded, so the command runs only when the action runs
+def loggable_value(value)
+  value.to_s.include?("$AND_CMD_") ? value : convert_value(value)
 end

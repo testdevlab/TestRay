@@ -115,7 +115,7 @@ def find_case_file(_case, step=nil)
   begin
     Dir.glob("#{case_dir}/**/case*.yaml").each do |filename|
       casefile_path = File.join(Dir.getwd(), filename)
-      yaml_file = YAML.load_file(casefile_path)
+      yaml_file = load_yaml_file(casefile_path)
       next unless yaml_file
       case_exists = false
       unless yaml_file.key? _case
@@ -133,21 +133,23 @@ def find_case_file(_case, step=nil)
   rescue => e
     log_abort "Could not parse case files!\n#{e.message}"
   end
+  nil
 end
 
 def get_case_info(_case, file_path, step=nil)
+  return {} if file_path.nil?
   begin
     case_info = {}
     File.open(file_path, "r") do |file|
       line_n_c, case_found = 1, false
       file.readlines.each do |line|
-        line_n_c += 1 
-        if line.match(/#{_case}:/) || line.match(/Step: #{_case}/)
+        line_n_c += 1
+        if line.match(/#{Regexp.escape(_case)}:/) || line.match(/Step: #{Regexp.escape(_case)}/)
           case_info["case_line"] = line_n_c
           case_found = true
           break unless step
         end
-        if step && case_found && line.match(/#{step}/)
+        if step && case_found && line.match(/#{Regexp.escape(step)}/)
           case_info["step_line"] = line_n_c
           break
         end
@@ -160,8 +162,9 @@ def get_case_info(_case, file_path, step=nil)
   end
 end
 
-# For windows only, gets window handle from a provided window title returns window handle in dec and time to find window
+# For windows only, returns the window handle (in dec) of the window matching a title or app name, or 0 after the timeout
 def get_window_handle(identifier, scenario, window_number = -1, timeout = 30)
+  timeout = Float(timeout)
   start = Time.now
   powershell_output = ''
   while Time.now - start < timeout
@@ -180,12 +183,13 @@ def get_window_handle(identifier, scenario, window_number = -1, timeout = 30)
       log_info("Window handle retrieved for #{scenario} = '#{identifier}': #{window_handles[window_number]}")
       
       if window_handles[window_number].to_i.positive?
-        log_info('Found window handle: ', window_handles[window_number].to_i.to_s(16), '')
+        log_info("Found window handle: #{window_handles[window_number].to_i.to_s(16)}")
         return window_handles[window_number].to_i
       end
     rescue
     end
+    sleep 0.5
   end
-  log_warn('Did not find a window with provided parameters from window title. Last Powershell output:', powershell_output)
+  log_warn("Did not find a window with provided parameters from window title. Last Powershell output: #{powershell_output}")
   0 # return 0 if no window was found with timeout
 end

@@ -114,7 +114,7 @@ class Android
     check_app_data_present(app, "Download")
     page = Nokogiri::HTML(URI.open($config["Apps"][app]["Download"]))
     latest_version = page.css("span[itemprop='version']")[0].text
-    latest_version = latest_version.delete!(" ")
+    latest_version = latest_version.delete(" ")
     log_info "#{app} available version: #{latest_version}"
     return latest_version
   end
@@ -198,46 +198,6 @@ class Android
   def self.home_button(app, udid)
     `adb -s #{udid} shell input keyevent 3`
     log_info "Pressed home button"
-  end
-
-  def self.get_chrome_driver(udid)
-    v = `adb -s #{udid} shell dumpsys package com.android.chrome | grep versionName`
-    vers = v.split("versionName=")[1].split(".")[0]
-    return "chromedriver#{vers}" if File.exists? "chromedriver#{vers}"
-
-    r = HTTParty.get("https://chromedriver.storage.googleapis.com").body
-
-    chrome_driver_file_name = "chromedriver_mac64.zip"
-    unzip_cmd = "unzip -a -o"
-    mv_cmd = "mv"
-    rm_cmd = "rm"
-
-    if OS.windows?
-      chrome_driver_file_name = "chromedriver_win32.zip"
-      unzip_cmd = "tar -xf"
-      mv_cmd = "move"
-      rm_cmd = "del"
-    end
-
-    chrome_version = ""
-    r.split("#{vers}.").each do |text|
-      if text.include?(chrome_driver_file_name)
-        new_chrome_version = "#{vers}.#{text.split(chrome_driver_file_name)[0]}"
-        if new_chrome_version.length < 17
-          chrome_version = new_chrome_version
-        end
-      end
-    end
-
-    log_info "https://chromedriver.storage.googleapis.com/#{chrome_version}#{chrome_driver_file_name}"
-
-    `curl -L \"https://chromedriver.storage.googleapis.com/#{chrome_version}#{chrome_driver_file_name}\" -o chromedriver#{vers}.zip`
-    `#{unzip_cmd} chromedriver#{vers}.zip`
-    `#{mv_cmd} chromedriver chromedriver#{vers}`
-    `#{rm_cmd} chromedriver#{vers}.zip`
-    log_info chrome_version
-    log_info "chromedriver#{vers}"
-    return "chromedriver#{vers}"
   end
 end
 

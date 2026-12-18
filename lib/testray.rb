@@ -15,6 +15,10 @@ include Reports
 
 module TestRay
   class CLI < Thor
+    ANDROID_ACTIONS = ["list_devices", "version", "latest", "install", "reinstall",
+                       "uninstall", "stop", "screenshot", "home_button"]
+    IOS_ACTIONS = ["list_devices", "version", "uninstall", "screenshot"]
+
     def self.exit_on_failure?
       true
     end
@@ -67,7 +71,7 @@ module TestRay
            :desc => "sets log file name. Default CASE_NAME_log.txt",
            :default => ""
     option :log_level,
-           :desc => "sets log level. Default 'info', possible values: 'info','debug','error'",
+           :desc => "sets log level. Default 'info', possible values: 'info','debug','warn','error'",
            :default => "info"
     option :report,
            :desc => "types of report. Default 'cucumber', possible values: 'cucumber','testray', 'none'",
@@ -91,7 +95,7 @@ module TestRay
            :default => 0,
            :type => :numeric
     option :log_level,
-           :desc => "sets log level. Default 'info', possible values: 'info','debug','error'",
+           :desc => "sets log level. Default 'info', possible values: 'info','debug','warn','error'",
            :default => "info"
     option :report,
            :desc => "types of report. Default 'cucumber', possible values: 'cucumber','testray', 'none'",
@@ -126,6 +130,9 @@ module TestRay
           errors.append("Case #{case_name} with error: #{error_message}") if error_message
         rescue Interrupt
           next
+        rescue SystemExit
+          generate_report_before_exit(options[:report], set_name)
+          raise
         rescue => e
           if (retries += 1) <= options[:retries]
             log_warn "Retrying Test Case #{case_name}..."
@@ -154,7 +161,7 @@ module TestRay
            :default => 0,
            :type => :numeric
     option :log_level,
-           :desc => "sets log level. Default 'info', possible values: 'info','debug','error'",
+           :desc => "sets log level. Default 'info', possible values: 'info','debug','warn','error'",
            :default => "info"
     option :report,
            :desc => "types of report. Default 'cucumber', possible values: 'cucumber','testray', 'none'",
@@ -164,17 +171,25 @@ module TestRay
            :default => ""
     def execute_file(case_file_name)
       load_common_execute_parameters(options[:log_level])
-      cases = load_case_file(case_file_name)
-      load_environment(options[:env])  
+      file_cases = load_case_file(case_file_name)
+      # steps can be defined in other case files, but names this file already
+      # resolves (case names and Step names) must keep resolving to this file
+      file_names = file_cases.keys + file_cases.values.map { |c| c["Step"] if c.is_a?(Hash) }.compact
+      other_cases = load_case_files_without_checks().reject { |name, _| file_names.include?(name) }
+      cases = file_cases.merge(other_cases)
+      load_environment(options[:env])
       errors = []
       log_case("Starting Execution for '#{case_file_name}'")
-      for case_name in cases.keys do
+      for case_name in file_cases.keys do
         begin
           retries ||= 0
           error_message = run_single_case(cases, case_name, {}, options, true)
           errors.append("Case #{case_name} with error: #{error_message}") if error_message
         rescue Interrupt
           next
+        rescue SystemExit
+          generate_report_before_exit(options[:report], File.basename(case_file_name, ".*"))
+          raise
         rescue => e
           if (retries += 1) <= options[:retries]
             log_warn "Retrying Test Case #{case_name}..."
@@ -204,6 +219,7 @@ module TestRay
     option :udid,
            :desc => "device identification number"
     def android(action, app=nil)
+      check_cli_action(action, ANDROID_ACTIONS)
       load_config_file()
 
       extra_params = []
@@ -240,6 +256,7 @@ module TestRay
     option :udid,
            :desc => "device identification number"
     def ios(action, app=nil)
+      check_cli_action(action, IOS_ACTIONS)
       load_config_file()
 
       extra_params = []
@@ -266,6 +283,19 @@ module TestRay
       end
     end
   end
+end
+
+# Only the device actions meant for the CLI, not every method of the class
+def check_cli_action(action, valid_actions)
+  return if valid_actions.include?(action)
+  log_abort("Unknown action '#{action}'! Expected one of: #{valid_actions.join(", ")}")
+end
+
+# A case that aborts (log_abort) ends the whole run, so write the report first
+def generate_report_before_exit(report_type, file_name)
+  generate_report(report_type, file_name)
+rescue => e
+  log_warn("Could not write the report: #{e.message}")
 end
 
 # Highest level common method for running tests.
@@ -301,5 +331,4 @@ def run_single_case(cases, case_name, parent_setup_params, options, no_abort=fal
     case_run.device_handler.stop_drivers if case_run
     case_run.device_handler.stop_servers if case_run
   end
-  File.delete "sync.txt" if File.exist? "sync.txt"
 end

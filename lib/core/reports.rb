@@ -45,6 +45,8 @@ module Reports
   # process_report_cucumber() Parses the @@report var into cucumber json format
   def process_report_cucumber()
     cucumber_report = []
+    # find_case_file parses every case file, so look each name up only once
+    case_files = Hash.new { |files, name| files[name] = find_case_file(name) }
     @@report["CASES"].each do |main_case_id, main_case_info|
       main_case = main_case_id.match(/(.*)\$.*\$/)[1]
       cucumber_report_s = {
@@ -59,7 +61,7 @@ module Reports
       # GET STEPS
       case_info = nil
       steps_cucumber = []
-      case_file = find_case_file(main_case)
+      case_file = case_files[main_case]
       # GETTING CASE LOGS FROM @@report TO INCLUDE THEM IN CUCUMBER REPORT
       main_case_info.each do |step_type, steps_report|
         # step_type CAN BE failed/succeed FOR NOW, BUT MIGHT INCREASE TO warn/others
@@ -78,7 +80,7 @@ module Reports
           # GETS MAIN CASE INFO: FILE AND LINE WHERE IT START, LINE WHERE THE STEP IS CALLED
           case_info = get_case_info(main_case, case_file, step_description)
           # GETS STEP CASE INFO: FILE AND LINE WHERE IT START
-          step_info = get_case_info(step_description, find_case_file(step_description))
+          step_info = get_case_info(step_description, case_files[step_description])
           data = _convert_into_cucumber_emb(step)
           steps_cucumber.append(
             {
